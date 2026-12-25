@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Browser Chess</title>
+    <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+    <main class="app">
+        <header class="header">
+            <h1>Browser Chess</h1>
+            <p class="subtitle">Two players, one screen. White moves first.</p>
+        </header>
+
+        <section class="status-bar">
+            <div id="turnIndicator" class="turn-indicator">White to move</div>
+            <div id="statusMessage" class="status-message"></div>
+            <button id="resetBtn" class="reset-btn" type="button">New game</button>
+        </section>
+
+        <section class="game-area">
+            <div class="board-wrap">
+                <div id="board" class="board" role="grid" aria-label="Chess board"></div>
+            </div>
+
+            <aside class="side-panel">
+                <div class="panel-card">
+                    <h2>Captured pieces</h2>
+                    <div class="captured-row"><span class="captured-label">White took:</span> <span id="capturedByWhite"></span></div>
+                    <div class="captured-row"><span class="captured-label">Black took:</span> <span id="capturedByBlack"></span></div>
+                </div>
+
+                <div class="panel-card">
+                    <h2>Moves</h2>
+                    <ol id="moveList" class="move-list"></ol>
+                </div>
+            </aside>
+        </section>
+
+        <p class="hint">Click a piece to pick it up, then click a marked square to move it. Click the same piece again to cancel.</p>
+    </main>
+
+    <script src="chess.js"></script>
+    <script src="script.js"></script>
+</body>
+</html>
