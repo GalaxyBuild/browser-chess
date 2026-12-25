@@ -1,8 +1,17 @@
 // Small Node test for the chess rules.
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+// The rules live inside index.html in the script tag with id "chess-rules".
+const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+const match = html.match(/<script id="chess-rules">([\s\S]*?)<\/script>/);
+if (!match) throw new Error('Could not find the chess rules in index.html');
+const rulesModule = { exports: {} };
+new Function('module', match[1])(rulesModule);
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing
-} = require('./chess.js');
+} = rulesModule.exports;
 
 function move(state, fr, fc, tr, tc, promo) {
     const ok = makeMove(state, { from: { r: fr, c: fc }, to: { r: tr, c: tc }, promotion: promo });

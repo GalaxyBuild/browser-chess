@@ -14,15 +14,12 @@ A simple two-player chess game that runs in the browser. Two players share one s
 
 ## Run it
 
-Open `index.html` in a browser. No build step and no server are needed.
+Open `index.html` in a browser. No build step and no server are needed. The game is one file, so it works even if you open it straight from the ZIP. Do not run it from inside the ZIP preview. Extract it first, or open the file from the extracted folder.
 
 ## Files
 
-- `index.html`: the page.
-- `style.css`: the styles.
-- `chess.js`: the chess rules. It has no page code, so it can run in Node.
-- `script.js`: the page logic and rendering.
-- `test.js`: a small Node test for the rules.
+- `index.html`: the whole game. It holds the page, the styles and the chess rules.
+- `test.js`: a small Node test for the chess rules. It reads the rules from `index.html`.
 
 ## Test
 
