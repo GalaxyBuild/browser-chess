@@ -1,18 +1,11 @@
 // Small Node test for the chess rules.
 const assert = require('assert');
-const fs = require('fs');
-const path = require('path');
 
-// The rules live inside index.html in the script tag with id "chess-rules".
-const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-const match = html.match(/<script id="chess-rules">([\s\S]*?)<\/script>/);
-if (!match) throw new Error('Could not find the chess rules in index.html');
-const rulesModule = { exports: {} };
-new Function('module', match[1])(rulesModule);
+// The rules, search and analysis live in chess.js.
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
-    LEVELS, pickComputerMove
-} = rulesModule.exports;
+    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, analyzeGame
+} = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
     const ok = makeMove(state, { from: { r: fr, c: fc }, to: { r: tr, c: tc }, promotion: promo });
@@ -399,8 +392,8 @@ s = createInitialState();
 move(s, 6, 5, 5, 5); // f3
 move(s, 1, 4, 3, 4); // e5
 move(s, 6, 6, 4, 6); // g4
-const strongest = LEVELS[LEVELS.length - 1];
-const mateMove = pickComputerMove(s, strongest, () => 0.5);
+const strongTest = { rating: 0, depth: 4, time: 2000, noise: 0, random: 0 }; // fixed level for the tests
+const mateMove = pickComputerMove(s, strongTest, () => 0.5);
 assert.deepStrictEqual({ from: mateMove.from, to: mateMove.to }, { from: { r: 0, c: 3 }, to: { r: 4, c: 7 } }, 'strongest level should play Qh4#');
 
 // 30. The strongest level takes a free queen.
@@ -409,7 +402,7 @@ s.board[7][4] = { type: 'k', color: 'w' };
 s.board[7][0] = { type: 'r', color: 'w' }; // a1
 s.board[0][0] = { type: 'q', color: 'b' }; // a8
 s.board[0][4] = { type: 'k', color: 'b' }; // e8
-const grab = pickComputerMove(s, strongest, () => 0.5);
+const grab = pickComputerMove(s, strongTest, () => 0.5);
 assert.deepStrictEqual({ from: grab.from, to: grab.to }, { from: { r: 7, c: 0 }, to: { r: 0, c: 0 } }, 'strongest level should take the queen');
 
 // 31. The strongest level does not hang its queen: it saves or trades instead of a random move.
@@ -419,7 +412,7 @@ s.board[0][4] = { type: 'k', color: 'b' };
 s.board[7][4] = { type: 'k', color: 'w' };
 s.board[3][3] = { type: 'q', color: 'b' }; // d5
 s.board[4][4] = { type: 'p', color: 'w' }; // e4
-const queenMove = pickComputerMove(s, strongest, () => 0.5);
+const queenMove = pickComputerMove(s, strongTest, () => 0.5);
 assert.ok(queenMove, 'should return a move');
 // After the move, the pawn on e4 must not be able to win the queen for free.
 const after = createInitialState();
@@ -428,5 +421,80 @@ after.turn = 'b';
 makeMove(after, queenMove);
 const canWinQueen = legalMoves(after, 'w').some(m => m.from.r === 4 && m.from.c === 4 && after.board[m.to.r][m.to.c] && after.board[m.to.r][m.to.c].type === 'q');
 assert.strictEqual(canWinQueen, false, 'strongest level should not leave the queen where a pawn can take it');
+
+// ---- Stronger ratings, analysis and draw decision tests ----
+
+// 32. The rating list goes up to 2700 and is sorted from weak to strong.
+assert.strictEqual(LEVELS.length, 11);
+assert.ok(LEVELS.some(l => l.rating === 2400));
+assert.ok(LEVELS.some(l => l.rating === 2700));
+for (let i = 1; i < LEVELS.length; i++) {
+    assert.ok(LEVELS[i].rating > LEVELS[i - 1].rating, 'ratings should go up');
+}
+
+// 33. A deep search finds mate in one: 1. f3 e5 2. g4 Qh4#.
+const deepTest = { rating: 0, depth: 5, time: 2000, noise: 0, random: 0 };
+s = createInitialState();
+move(s, 6, 5, 5, 5); // f3
+move(s, 1, 4, 3, 4); // e5
+move(s, 6, 6, 4, 6); // g4
+const deepMate = pickComputerMove(s, deepTest, () => 0.5);
+assert.deepStrictEqual({ from: deepMate.from, to: deepMate.to }, { from: { r: 0, c: 3 }, to: { r: 4, c: 7 } }, 'deep search should play Qh4#');
+
+// 34. A deep search trades a rook for a queen when that is the best move.
+// White rook d1 takes the black queen on d5; the black rook on a5 takes back.
+s = emptyState('w');
+s.board[7][6] = { type: 'k', color: 'w' }; // g1
+s.board[7][3] = { type: 'r', color: 'w' }; // d1
+s.board[0][0] = { type: 'k', color: 'b' }; // a8
+s.board[3][3] = { type: 'q', color: 'b' }; // d5
+s.board[3][0] = { type: 'r', color: 'b' }; // a5
+const trade = pickComputerMove(s, deepTest, () => 0.5);
+assert.deepStrictEqual({ from: trade.from, to: trade.to }, { from: { r: 7, c: 3 }, to: { r: 3, c: 3 } }, 'should play Rxd5');
+
+// 35. searchBestMove returns a move, a score and a depth.
+const searched = searchBestMove(createInitialState(), { depth: 3, time: 2000 });
+assert.ok(searched.move, 'search should find a move');
+assert.ok(searched.depth >= 1, 'search should report a depth');
+assert.ok(searched.nodes > 0, 'search should count nodes');
+
+// 36. evaluatePosition: start is about level, a queen up is positive, a mate is a huge score.
+const cpStart = evaluatePosition(createInitialState(), { depth: 2, time: 500 });
+assert.ok(Math.abs(cpStart) < 150, 'start position should be about level');
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[4][3] = { type: 'q', color: 'w' }; // d4
+assert.ok(evaluatePosition(s, { depth: 2, time: 500 }) > 700, 'White up a queen should be positive');
+s = createInitialState();
+move(s, 6, 5, 5, 5); // f3
+move(s, 1, 4, 3, 4); // e5
+move(s, 6, 6, 4, 6); // g4
+move(s, 0, 3, 4, 7); // Qh4#
+assert.ok(evaluatePosition(s, { depth: 2, time: 500 }) < -90000, 'checkmate should give a mate score');
+
+// 37. computerAcceptsDraw: accepts a draw when it is level, declines when it is winning.
+assert.strictEqual(computerAcceptsDraw(createInitialState()), true, 'computer should accept a draw in the equal start position');
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[3][3] = { type: 'q', color: 'b' }; // Black (the computer) is up a queen
+assert.strictEqual(computerAcceptsDraw(s), false, 'computer should decline a draw when it is winning');
+
+// 38. analyzeGame reviews a finished game: SAN, evaluations and labels.
+const foolMoves = [
+    { from: { r: 6, c: 5 }, to: { r: 5, c: 5 } }, // f3
+    { from: { r: 1, c: 4 }, to: { r: 3, c: 4 } }, // e5
+    { from: { r: 6, c: 6 }, to: { r: 4, c: 6 } }, // g4
+    { from: { r: 0, c: 3 }, to: { r: 4, c: 7 } }  // Qh4#
+];
+const review = analyzeGame(foolMoves, 3);
+assert.strictEqual(review.length, 4);
+assert.deepStrictEqual(review.map(r => r.san), ['f3', 'e5', 'g4', 'Qh4#']);
+assert.strictEqual(review[2].label, 'Blunder', 'g4 allows mate in one and should be a blunder');
+assert.ok(review[2].loss >= 300, 'g4 should lose a lot of score');
+assert.strictEqual(review[3].label, 'Best', 'Qh4# should be the best move');
+assert.ok(review[3].evalWhite < -90000, 'White is mated after Qh4#');
+assert.ok(review.every(r => ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'].includes(r.label)));
 
 console.log('All chess rule tests passed.');
