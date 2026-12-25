@@ -4,8 +4,8 @@ const assert = require('assert');
 // The rules, search and analysis live in chess.js.
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
-    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, analyzeGame,
-    toSAN, OPENING_BOOK
+    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
+    analyzeGame, toSAN, OPENING_BOOK, toPGN
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -562,5 +562,41 @@ const italian = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), 3);
 assert.deepStrictEqual(italian.map(r => r.label), ['Book', 'Book', 'Book', 'Book', 'Book'], 'Italian opening moves should be Book');
 const oddGame = analyzeGame(movesFromSAN(['a3']), 3);
 assert.notStrictEqual(oddGame[0].label, 'Book', 'a3 is not a book move');
+
+// 43. The book is larger and covers more openings (King's Indian, Caro-Kann, English, Bird).
+assert.ok(OPENING_BOOK.length >= 150, 'the opening book should have at least 150 lines');
+const kid = analyzeGame(movesFromSAN(['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'Bg7', 'e4', 'd6', 'Nf3', 'O-O', 'Be2', 'e5']), 3);
+assert.ok(kid.every(r => r.label === 'Book'), "King's Indian moves should be Book");
+const caro = analyzeGame(movesFromSAN(['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Bf5', 'Ng3', 'Bg6', 'h4', 'h6']), 3);
+assert.ok(caro.every(r => r.label === 'Book'), 'Caro-Kann moves should be Book');
+const bird = analyzeGame(movesFromSAN(['f4', 'd5', 'Nf3', 'Nf6', 'e3', 'g6']), 3);
+assert.ok(bird.every(r => r.label === 'Book'), 'Bird opening moves should be Book');
+
+// 44. computerOffersDraw: offers when the position is nearly equal, not when either side is winning.
+assert.strictEqual(computerOffersDraw(createInitialState()), true, 'computer should offer a draw in the equal start position');
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[3][3] = { type: 'q', color: 'b' }; // Black (the computer) is up a queen
+assert.strictEqual(computerOffersDraw(s), false, 'computer should not offer a draw when it is winning');
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[4][3] = { type: 'q', color: 'w' }; // White is up a queen
+assert.strictEqual(computerOffersDraw(s), false, 'computer should not offer a draw when it is losing');
+
+// 45. toPGN writes the headers and the move text with the result.
+s = createInitialState();
+for (const m of movesFromSAN(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5'])) makeMove(s, m);
+const pgn = toPGN(s, { white: 'Player', black: 'Computer (800)', date: '2026.12.25', result: '1-0' });
+assert.ok(pgn.includes('[White "Player"]'), 'PGN should have the White name');
+assert.ok(pgn.includes('[Black "Computer (800)"]'), 'PGN should have the Black name');
+assert.ok(pgn.includes('[Date "2026.12.25"]'), 'PGN should have the date');
+assert.ok(pgn.includes('[Result "1-0"]'), 'PGN should have the result header');
+const parts = pgn.split('\n\n');
+assert.strictEqual(parts[1].trim(), '1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0', 'PGN move text should be correct');
+const emptyPgn = toPGN(createInitialState(), { date: '2026.12.25' });
+assert.ok(emptyPgn.includes('[Result "*"]'), 'a game with no result should use *');
+assert.ok(emptyPgn.endsWith('*\n'), 'an empty game should have only the result marker');
 
 console.log('All chess rule tests passed.');

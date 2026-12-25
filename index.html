@@ -544,6 +544,7 @@ body {
             <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
             <button id="analyzeBtn" class="tool-btn" type="button" disabled>Analyze game</button>
             <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
+            <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
         <section class="game-area">
@@ -576,9 +577,10 @@ body {
             </aside>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you are White and stay at the bottom. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. The Eval bar button turns the evaluation bar on and off.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you are White and stay at the bottom. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off.</p>
     </main>
 
+    <script src="book.js"></script>
     <script src="chess.js"></script>
     <script>
 // Browser UI for the chess game. Uses the rules and engine in chess.js.
@@ -612,6 +614,8 @@ let note = '';                // short message, such as "Draw offer declined."
 let gameMoves = [];           // move objects played in this game, for the analysis
 let viewState = null;         // position shown while reviewing the analysis, or null
 let viewPly = -1;             // number of moves shown in the review
+let computerOfferedDraw = false; // true after the computer offers a draw this game
+let drawOfferTimer = null;
 let showEval = true;
 let evalKey = null;           // position key of the current evaluation job
 let evalToken = 0;            // guards against a stale evaluation step
@@ -628,6 +632,7 @@ const resignBtn = document.getElementById('resignBtn');
 const drawBtn = document.getElementById('drawBtn');
 const analyzeBtn = document.getElementById('analyzeBtn');
 const evalToggleBtn = document.getElementById('evalToggleBtn');
+const exportBtn = document.getElementById('exportBtn');
 const evalBarEl = document.getElementById('evalBar');
 const evalFillEl = document.getElementById('evalFill');
 const evalTextEl = document.getElementById('evalText');
@@ -651,6 +656,8 @@ function render() {
     const shownStatus = getStatus(shown);
     const inCheck = isKingInCheck(shown.board, shown.turn);
     const kingSquare = inCheck ? findKing(shown.board, shown.turn) : null;
+    // When the game is over, hide the selection and the legal move markers.
+    const over = extraResult !== null || isOverStatus(shownStatus);
     // In two-player mode the side to move is always at the bottom.
     // In Player vs Computer, the player (White) stays at the bottom.
     const flipped = mode === 'pvp' && shown.turn === 'b';
@@ -668,7 +675,7 @@ function render() {
                 (lastMove.to.r === r && lastMove.to.c === c))) {
                 square.classList.add('last-move');
             }
-            if (selected && selected.r === r && selected.c === c) {
+            if (!over && selected && selected.r === r && selected.c === c) {
                 square.classList.add('selected');
             }
             if (kingSquare && kingSquare.r === r && kingSquare.c === c) {
@@ -685,7 +692,7 @@ function render() {
             }
 
             // Legal target markers for the selected piece.
-            if (!viewState && selected) {
+            if (!viewState && !over && selected) {
                 const target = legalForSelected.find(m => m.to.r === r && m.to.c === c);
                 if (target) {
                     const marker = document.createElement('span');
@@ -709,8 +716,7 @@ function render() {
             }
 
             square.addEventListener('click', () => onSquareClick(r, c));
-            const gameOver = extraResult !== null || isOverStatus(shownStatus);
-            if (!viewState && piece && piece.color === shown.turn && !gameOver && !pendingPromotion && !thinking) {
+            if (!viewState && piece && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
                 square.draggable = true;
                 square.addEventListener('dragstart', e => onDragStart(e, r, c));
                 square.addEventListener('dragend', onDragEnd);
@@ -934,8 +940,11 @@ function doMove(move) {
 function startNewGame() {
     if (computerTimer) clearTimeout(computerTimer);
     computerTimer = null;
+    if (drawOfferTimer) clearTimeout(drawOfferTimer);
+    drawOfferTimer = null;
     computerToken++;
     thinking = false;
+    computerOfferedDraw = false;
     state = createInitialState();
     selected = null;
     legalForSelected = [];
@@ -974,9 +983,66 @@ function maybeComputerMove() {
         if (token !== computerToken) return;
         const move = pickComputerMove(state, computerLevel);
         thinking = false;
-        if (move) doMove(move);
-        else render();
+        if (move) {
+            doMove(move);
+            scheduleComputerDrawOffer();
+        } else {
+            render();
+        }
     }, 300);
+}
+
+// After the computer moves, it can offer a draw when the position is nearly equal.
+// It offers at most once per game and not before move 20.
+function scheduleComputerDrawOffer() {
+    if (mode !== 'pvc' || computerOfferedDraw || state.fullmove < 20) return;
+    if (extraResult || isOverStatus(getStatus(state))) return;
+    const token = computerToken;
+    drawOfferTimer = setTimeout(() => {
+        drawOfferTimer = null;
+        if (token !== computerToken || mode !== 'pvc' || computerOfferedDraw) return;
+        if (thinking || viewState || pendingPromotion || document.querySelector('.promotion-overlay')) return;
+        if (extraResult || isOverStatus(getStatus(state))) return;
+        if (!computerOffersDraw(state)) return;
+        computerOfferedDraw = true;
+        showComputerDrawOffer();
+    }, 400);
+}
+
+// Ask the player to accept or decline the computer's draw offer.
+function showComputerDrawOffer() {
+    const overlay = document.createElement('div');
+    overlay.className = 'promotion-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog draw-dialog" role="dialog" aria-label="Draw offer"></div>';
+    const dialog = overlay.firstChild;
+    const text = document.createElement('p');
+    text.className = 'draw-text';
+    text.textContent = 'The computer offers a draw. Do you accept?';
+    dialog.appendChild(text);
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'tool-btn';
+    accept.textContent = 'Accept draw';
+    accept.addEventListener('click', () => {
+        overlay.remove();
+        selected = null;
+        legalForSelected = [];
+        extraResult = { text: 'Draw agreed. You accept.', winner: null };
+        note = '';
+        render();
+    });
+    const decline = document.createElement('button');
+    decline.type = 'button';
+    decline.className = 'tool-btn';
+    decline.textContent = 'Decline';
+    decline.addEventListener('click', () => {
+        overlay.remove();
+        note = 'You declined the computer\'s draw offer.';
+        render();
+    });
+    dialog.appendChild(accept);
+    dialog.appendChild(decline);
+    document.body.appendChild(overlay);
 }
 
 function updateControls() {
@@ -1035,7 +1101,43 @@ function updateButtons() {
     drawBtn.disabled = busy;
     analyzeBtn.disabled = !over || thinking || gameMoves.length === 0;
     evalToggleBtn.textContent = 'Eval bar: ' + (showEval ? 'On' : 'Off');
+    exportBtn.disabled = state.history.length === 0;
 }
+
+// Game result for PGN: '1-0' (White wins), '0-1' (Black wins), '1/2-1/2' (draw) or '*'.
+function gameResult() {
+    if (extraResult) {
+        if (extraResult.winner === 'w') return '1-0';
+        if (extraResult.winner === 'b') return '0-1';
+        return '1/2-1/2';
+    }
+    const status = getStatus(state);
+    if (status === 'checkmate') return state.turn === 'w' ? '0-1' : '1-0';
+    if (status === 'stalemate' || status === 'fifty-move' || status === 'threefold') return '1/2-1/2';
+    return '*';
+}
+
+// Download the game as a PGN file.
+function exportPGN() {
+    if (state.history.length === 0) return;
+    const meta = {
+        white: mode === 'pvc' ? 'Player' : 'White',
+        black: mode === 'pvc' ? 'Computer (' + computerLevel.rating + ')' : 'Black',
+        result: gameResult()
+    };
+    const pgn = toPGN(state, meta);
+    const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'browser-chess.pgn';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+exportBtn.addEventListener('click', exportPGN);
 
 // Search stages for the eval bar. Each stage looks one move deeper. The bar moves only
 // when the search reaches a new depth, so a good move keeps the bar almost still.
@@ -1143,6 +1245,8 @@ resignBtn.addEventListener('click', () => {
         computerToken++;
     }
     thinking = false;
+    selected = null;
+    legalForSelected = [];
     const side = state.turn;
     extraResult = { text: `${colorName(side)} resigned. ${colorName(opposite(side))} wins.`, winner: opposite(side) };
     note = '';
@@ -1181,6 +1285,8 @@ function showDrawOfferDialog() {
     accept.textContent = 'Accept draw';
     accept.addEventListener('click', () => {
         overlay.remove();
+        selected = null;
+        legalForSelected = [];
         extraResult = { text: 'Draw agreed.', winner: null };
         note = '';
         render();
@@ -1280,6 +1386,31 @@ analysisBackBtn.addEventListener('click', () => {
     note = '';
     render();
     if (analysisRows.length > 0) renderAnalysis();
+});
+
+// Left and right arrow keys step one move back and forth during the analysis review.
+document.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const tag = e.target && e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    if (analysisRows.length === 0 || analysisCardEl.hidden || !isGameOver()) return;
+    if (thinking || pendingPromotion) return;
+    if (document.querySelector('.promotion-overlay')) return;
+    const step = e.key === 'ArrowLeft' ? -1 : 1;
+    const current = viewState ? viewPly : gameMoves.length;
+    e.preventDefault();
+    if (viewState && step > 0 && viewPly >= gameMoves.length) {
+        // Right arrow at the last move: go back to the finished game.
+        viewState = null;
+        viewPly = -1;
+        note = '';
+        render();
+        renderAnalysis();
+        return;
+    }
+    const next = Math.max(0, Math.min(gameMoves.length, current + step));
+    if (next === current) return;
+    showAnalysisPosition(next);
 });
 
 evalToggleBtn.addEventListener('click', () => {
