@@ -10,7 +10,8 @@ if (!match) throw new Error('Could not find the chess rules in index.html');
 const rulesModule = { exports: {} };
 new Function('module', match[1])(rulesModule);
 const {
-    createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing
+    createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
+    LEVELS, pickComputerMove
 } = rulesModule.exports;
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -376,5 +377,56 @@ move(s, 3, 7, 0, 7); // Rxh8+
 assert.strictEqual(s.castling.bk, false);
 assert.strictEqual(s.castling.bq, true);
 assert.strictEqual(s.history[0], 'Rxh8+');
+
+// ---- Computer opponent tests ----
+
+function sameMove(a, b) {
+    return a.from.r === b.from.r && a.from.c === b.from.c &&
+        a.to.r === b.to.r && a.to.c === b.to.c && (a.promotion || 'q') === (b.promotion || 'q');
+}
+
+// 28. Every level returns a legal move from the start position.
+s = createInitialState();
+const startMoves = legalMoves(s);
+for (const level of LEVELS) {
+    const chosen = pickComputerMove(s, level, () => 0.5);
+    assert.ok(chosen, `level ${level.rating} should return a move`);
+    assert.ok(startMoves.some(m => sameMove(m, chosen)), `level ${level.rating} should return a legal move`);
+}
+
+// 29. The strongest level finds mate in one: 1. f3 e5 2. g4 Qh4#.
+s = createInitialState();
+move(s, 6, 5, 5, 5); // f3
+move(s, 1, 4, 3, 4); // e5
+move(s, 6, 6, 4, 6); // g4
+const strongest = LEVELS[LEVELS.length - 1];
+const mateMove = pickComputerMove(s, strongest, () => 0.5);
+assert.deepStrictEqual({ from: mateMove.from, to: mateMove.to }, { from: { r: 0, c: 3 }, to: { r: 4, c: 7 } }, 'strongest level should play Qh4#');
+
+// 30. The strongest level takes a free queen.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' }; // a1
+s.board[0][0] = { type: 'q', color: 'b' }; // a8
+s.board[0][4] = { type: 'k', color: 'b' }; // e8
+const grab = pickComputerMove(s, strongest, () => 0.5);
+assert.deepStrictEqual({ from: grab.from, to: grab.to }, { from: { r: 7, c: 0 }, to: { r: 0, c: 0 } }, 'strongest level should take the queen');
+
+// 31. The strongest level does not hang its queen: it saves or trades instead of a random move.
+// Black queen on d5 is attacked by the white pawn on e4; black to move should move the queen or capture e4.
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[3][3] = { type: 'q', color: 'b' }; // d5
+s.board[4][4] = { type: 'p', color: 'w' }; // e4
+const queenMove = pickComputerMove(s, strongest, () => 0.5);
+assert.ok(queenMove, 'should return a move');
+// After the move, the pawn on e4 must not be able to win the queen for free.
+const after = createInitialState();
+after.board = s.board.map(row => row.map(p => p ? { type: p.type, color: p.color } : null));
+after.turn = 'b';
+makeMove(after, queenMove);
+const canWinQueen = legalMoves(after, 'w').some(m => m.from.r === 4 && m.from.c === 4 && after.board[m.to.r][m.to.c] && after.board[m.to.r][m.to.c].type === 'q');
+assert.strictEqual(canWinQueen, false, 'strongest level should not leave the queen where a pawn can take it');
 
 console.log('All chess rule tests passed.');
