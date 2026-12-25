@@ -1,0 +1,934 @@
+// Simple two-player chess rules.
+// Board: 8x8 array. Row 0 is rank 8 (Black's back rank). Column 0 is file a.
+// A piece is an object: { type: 'p'|'n'|'b'|'r'|'q'|'k', color: 'w'|'b' }.
+// A null square is empty.
+
+const FILES = 'abcdefgh';
+
+function inside(r, c) {
+    return r >= 0 && r < 8 && c >= 0 && c < 8;
+}
+
+function cloneBoard(board) {
+    return board.map(row => row.map(p => p ? { type: p.type, color: p.color } : null));
+}
+
+function createInitialBoard() {
+    const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+    const board = [];
+    for (let r = 0; r < 8; r++) board.push([null, null, null, null, null, null, null, null]);
+    for (let c = 0; c < 8; c++) {
+        board[0][c] = { type: back[c], color: 'b' };
+        board[1][c] = { type: 'p', color: 'b' };
+        board[6][c] = { type: 'p', color: 'w' };
+        board[7][c] = { type: back[c], color: 'w' };
+    }
+    return board;
+}
+
+function createInitialState() {
+    return {
+        board: createInitialBoard(),
+        turn: 'w',
+        castling: { wk: true, wq: true, bk: true, bq: true },
+        enPassant: null, // { r, c } square that can be captured by en passant
+        halfmove: 0,
+        fullmove: 1,
+        history: []
+    };
+}
+
+function findKing(board, color) {
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p && p.type === 'k' && p.color === color) return { r, c };
+        }
+    }
+    return null;
+}
+
+// True if `color`'s king is attacked by the other side on this board.
+function isKingInCheck(board, color) {
+    const king = findKing(board, color);
+    if (!king) return false;
+    const enemy = color === 'w' ? 'b' : 'w';
+
+    // Pawns
+    const pawnDir = color === 'w' ? -1 : 1; // enemy pawns that attack the king sit one row "ahead"
+    for (const dc of [-1, 1]) {
+        const r = king.r + pawnDir;
+        const c = king.c + dc;
+        if (inside(r, c)) {
+            const p = board[r][c];
+            if (p && p.color === enemy && p.type === 'p') return true;
+        }
+    }
+
+    // Knights
+    const knightMoves = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+    for (const [dr, dc] of knightMoves) {
+        const r = king.r + dr, c = king.c + dc;
+        if (inside(r, c)) {
+            const p = board[r][c];
+            if (p && p.color === enemy && p.type === 'n') return true;
+        }
+    }
+
+    // King
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const r = king.r + dr, c = king.c + dc;
+            if (inside(r, c)) {
+                const p = board[r][c];
+                if (p && p.color === enemy && p.type === 'k') return true;
+            }
+        }
+    }
+
+    // Sliding pieces: rook/queen on lines, bishop/queen on diagonals
+    const lines = [
+        { dirs: [[-1, 0], [1, 0], [0, -1], [0, 1]], types: ['r', 'q'] },
+        { dirs: [[-1, -1], [-1, 1], [1, -1], [1, 1]], types: ['b', 'q'] }
+    ];
+    for (const line of lines) {
+        for (const [dr, dc] of line.dirs) {
+            let r = king.r + dr, c = king.c + dc;
+            while (inside(r, c)) {
+                const p = board[r][c];
+                if (p) {
+                    if (p.color === enemy && line.types.includes(p.type)) return true;
+                    break;
+                }
+                r += dr;
+                c += dc;
+            }
+        }
+    }
+    return false;
+}
+
+// All pseudo-legal moves for the piece on square (r, c). Ignores check.
+function pseudoMovesForPiece(state, r, c) {
+    const board = state.board;
+    const piece = board[r][c];
+    if (!piece) return [];
+    const moves = [];
+    const add = (tr, tc, extra) => {
+        if (!inside(tr, tc)) return false;
+        const target = board[tr][tc];
+        if (target && target.color === piece.color) return false;
+        moves.push(Object.assign({ from: { r, c }, to: { r: tr, c: tc } }, extra || {}));
+        return !target;
+    };
+
+    if (piece.type === 'p') {
+        const dir = piece.color === 'w' ? -1 : 1;
+        const startRow = piece.color === 'w' ? 6 : 1;
+        const promoRow = piece.color === 'w' ? 0 : 7;
+
+        // Forward one
+        if (inside(r + dir, c) && !board[r + dir][c]) {
+            if (r + dir === promoRow) {
+                for (const p of ['q', 'r', 'b', 'n']) {
+                    moves.push({ from: { r, c }, to: { r: r + dir, c }, promotion: p });
+                }
+            } else {
+                moves.push({ from: { r, c }, to: { r: r + dir, c } });
+            }
+            // Forward two from start
+            if (r === startRow && !board[r + dir * 2][c]) {
+                moves.push({ from: { r, c }, to: { r: r + dir * 2, c }, double: true });
+            }
+        }
+
+        // Captures
+        for (const dc of [-1, 1]) {
+            const tr = r + dir, tc = c + dc;
+            if (!inside(tr, tc)) continue;
+            const target = board[tr][tc];
+            const isEnPassant = !target && state.enPassant &&
+                state.enPassant.r === tr && state.enPassant.c === tc;
+            if (target && target.color !== piece.color) {
+                if (tr === promoRow) {
+                    for (const p of ['q', 'r', 'b', 'n']) {
+                        moves.push({ from: { r, c }, to: { r: tr, c: tc }, promotion: p });
+                    }
+                } else {
+                    moves.push({ from: { r, c }, to: { r: tr, c: tc } });
+                }
+            } else if (isEnPassant) {
+                moves.push({ from: { r, c }, to: { r: tr, c: tc }, enPassant: true });
+            }
+        }
+        return moves;
+    }
+
+    if (piece.type === 'n') {
+        for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [2, -1], [2, 1], [1, -2], [1, 2]]) {
+            add(r + dr, c + dc);
+        }
+        return moves;
+    }
+
+    if (piece.type === 'k') {
+        for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) continue;
+                add(r + dr, c + dc);
+            }
+        }
+        // Castling
+        const enemy = piece.color === 'w' ? 'b' : 'w';
+        const homeRow = piece.color === 'w' ? 7 : 0;
+        if (r === homeRow && c === 4 && !isKingInCheck(board, piece.color)) {
+            const kingSideKey = piece.color === 'w' ? 'wk' : 'bk';
+            const queenSideKey = piece.color === 'w' ? 'wq' : 'bq';
+            const rook = piece.color === 'w' ? 'r' : 'r';
+            if (state.castling[kingSideKey] &&
+                !board[homeRow][5] && !board[homeRow][6] &&
+                board[homeRow][7] && board[homeRow][7].type === rook && board[homeRow][7].color === piece.color &&
+                !isAttacked(board, homeRow, 5, enemy) && !isAttacked(board, homeRow, 6, enemy)) {
+                moves.push({ from: { r, c }, to: { r: homeRow, c: 6 }, castle: 'k' });
+            }
+            if (state.castling[queenSideKey] &&
+                !board[homeRow][1] && !board[homeRow][2] && !board[homeRow][3] &&
+                board[homeRow][0] && board[homeRow][0].type === rook && board[homeRow][0].color === piece.color &&
+                !isAttacked(board, homeRow, 3, enemy) && !isAttacked(board, homeRow, 2, enemy)) {
+                moves.push({ from: { r, c }, to: { r: homeRow, c: 2 }, castle: 'q' });
+            }
+        }
+        return moves;
+    }
+
+    const dirs = [];
+    if (piece.type === 'r' || piece.type === 'q') dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+    if (piece.type === 'b' || piece.type === 'q') dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+    for (const [dr, dc] of dirs) {
+        let tr = r + dr, tc = c + dc;
+        while (inside(tr, tc)) {
+            const target = board[tr][tc];
+            if (target && target.color === piece.color) break;
+            moves.push({ from: { r, c }, to: { r: tr, c: tc } });
+            if (target) break;
+            tr += dr;
+            tc += dc;
+        }
+    }
+    return moves;
+}
+
+// True if square (r, c) is attacked by any piece of color `byColor`.
+function isAttacked(board, r, c, byColor) {
+    // Pawns
+    const pawnSourceRow = byColor === 'w' ? r + 1 : r - 1; // white pawns attack upward (row-1)
+    for (const dc of [-1, 1]) {
+        const pc = c + dc;
+        if (inside(pawnSourceRow, pc)) {
+            const p = board[pawnSourceRow][pc];
+            if (p && p.color === byColor && p.type === 'p') return true;
+        }
+    }
+    // Knights
+    for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [2, -1], [2, 1], [1, -2], [1, 2]]) {
+        const rr = r + dr, cc = c + dc;
+        if (inside(rr, cc)) {
+            const p = board[rr][cc];
+            if (p && p.color === byColor && p.type === 'n') return true;
+        }
+    }
+    // King
+    for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const rr = r + dr, cc = c + dc;
+            if (inside(rr, cc)) {
+                const p = board[rr][cc];
+                if (p && p.color === byColor && p.type === 'k') return true;
+            }
+        }
+    }
+    // Sliding pieces
+    const lines = [
+        { dirs: [[-1, 0], [1, 0], [0, -1], [0, 1]], types: ['r', 'q'] },
+        { dirs: [[-1, -1], [-1, 1], [1, -1], [1, 1]], types: ['b', 'q'] }
+    ];
+    for (const line of lines) {
+        for (const [dr, dc] of line.dirs) {
+            let rr = r + dr, cc = c + dc;
+            while (inside(rr, cc)) {
+                const p = board[rr][cc];
+                if (p) {
+                    if (p.color === byColor && line.types.includes(p.type)) return true;
+                    break;
+                }
+                rr += dr;
+                cc += dc;
+            }
+        }
+    }
+    return false;
+}
+
+// Apply a move on a cloned board. Returns { board, castling, enPassant, halfmove }.
+function applyMove(state, move) {
+    const board = cloneBoard(state.board);
+    const piece = board[move.from.r][move.from.c];
+    const color = piece.color;
+    const enemy = color === 'w' ? 'b' : 'w';
+    let halfmove = state.halfmove + 1;
+    const newCastling = Object.assign({}, state.castling);
+    let enPassant = null;
+
+    // Reset halfmove clock on pawn moves and captures.
+    if (piece.type === 'p') halfmove = 0;
+
+    // En passant capture removes the pawn behind the target square.
+    if (move.enPassant) {
+        const capturedRow = move.to.r + (color === 'w' ? 1 : -1);
+        board[capturedRow][move.to.c] = null;
+        halfmove = 0;
+    } else if (board[move.to.r][move.to.c]) {
+        halfmove = 0;
+    }
+
+    // Move the piece (with promotion if set).
+    board[move.to.r][move.to.c] = piece.type === 'p' && move.promotion
+        ? { type: move.promotion, color }
+        : { type: piece.type, color };
+    board[move.from.r][move.from.c] = null;
+
+    // En passant target square after a double pawn push.
+    if (move.double) {
+        enPassant = { r: (move.from.r + move.to.r) / 2, c: move.from.c };
+    }
+
+    // Move the rook for castling. (The piece move above already emptied from.c.)
+    if (move.castle === 'k') {
+        board[move.from.r][5] = board[move.from.r][7];
+        board[move.from.r][7] = null;
+    } else if (move.castle === 'q') {
+        board[move.from.r][3] = board[move.from.r][0];
+        board[move.from.r][0] = null;
+    }
+
+    // Update castling rights.
+    if (piece.type === 'k') {
+        if (color === 'w') { newCastling.wk = false; newCastling.wq = false; }
+        else { newCastling.bk = false; newCastling.bq = false; }
+    }
+    if (piece.type === 'r') {
+        if (color === 'w' && move.from.r === 7 && move.from.c === 0) newCastling.wq = false;
+        if (color === 'w' && move.from.r === 7 && move.from.c === 7) newCastling.wk = false;
+        if (color === 'b' && move.from.r === 0 && move.from.c === 0) newCastling.bq = false;
+        if (color === 'b' && move.from.r === 0 && move.from.c === 7) newCastling.bk = false;
+    }
+    // A rook captured on its home square also removes that castling right.
+    if (move.to.r === 7 && move.to.c === 0) newCastling.wq = false;
+    if (move.to.r === 7 && move.to.c === 7) newCastling.wk = false;
+    if (move.to.r === 0 && move.to.c === 0) newCastling.bq = false;
+    if (move.to.r === 0 && move.to.c === 7) newCastling.bk = false;
+
+    return { board, castling: newCastling, enPassant, halfmove, movedColor: color, enemy };
+}
+
+// All legal moves for the side to move. `color` defaults to state.turn.
+function legalMoves(state, color) {
+    const side = color || state.turn;
+    const result = [];
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = state.board[r][c];
+            if (!p || p.color !== side) continue;
+            for (const move of pseudoMovesForPiece(state, r, c)) {
+                const next = applyMove(state, move);
+                if (!isKingInCheck(next.board, side)) result.push(move);
+            }
+        }
+    }
+    return result;
+}
+
+// Make a move and update the game state. Returns false if the move is not legal.
+function makeMove(state, move) {
+    const legal = legalMoves(state, state.turn);
+    const ok = legal.some(m => m.from.r === move.from.r && m.from.c === move.from.c &&
+        m.to.r === move.to.r && m.to.c === move.to.c && (m.promotion || 'q') === (move.promotion || 'q'));
+    if (!ok) return false;
+
+    const legalMove = legal.find(m => m.from.r === move.from.r && m.from.c === move.from.c &&
+        m.to.r === move.to.r && m.to.c === move.to.c && (m.promotion || 'q') === (move.promotion || 'q'));
+    const label = toSAN(state, legalMove, legal);
+    const next = applyMove(state, legalMove);
+    state.board = next.board;
+    state.castling = next.castling;
+    state.enPassant = next.enPassant;
+    state.halfmove = next.halfmove;
+    if (state.turn === 'b') state.fullmove++;
+    state.history.push(label);
+    state.turn = state.turn === 'w' ? 'b' : 'w';
+    return true;
+}
+
+const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
+
+// Standard algebraic notation (SAN) for a legal move. `state` is the position before the move.
+function toSAN(state, move, legal) {
+    const board = state.board;
+    const piece = board[move.from.r][move.from.c];
+    const isCapture = !!board[move.to.r][move.to.c] || !!move.enPassant;
+    const target = FILES[move.to.c] + (8 - move.to.r);
+
+    let text;
+    if (move.castle === 'k') {
+        text = 'O-O';
+    } else if (move.castle === 'q') {
+        text = 'O-O-O';
+    } else if (piece.type === 'p') {
+        text = isCapture ? FILES[move.from.c] + 'x' + target : target;
+        if (move.promotion) text += '=' + move.promotion.toUpperCase();
+    } else {
+        // Disambiguate when another piece of the same type can also move to the target.
+        const others = legal.filter(m =>
+            !(m.from.r === move.from.r && m.from.c === move.from.c) &&
+            m.to.r === move.to.r && m.to.c === move.to.c &&
+            board[m.from.r][m.from.c] &&
+            board[m.from.r][m.from.c].type === piece.type &&
+            board[m.from.r][m.from.c].color === piece.color);
+        let disambig = '';
+        if (others.length > 0) {
+            const sameFile = others.some(m => m.from.c === move.from.c);
+            const sameRank = others.some(m => m.from.r === move.from.r);
+            if (!sameFile) disambig = FILES[move.from.c];
+            else if (!sameRank) disambig = String(8 - move.from.r);
+            else disambig = FILES[move.from.c] + (8 - move.from.r);
+        }
+        text = PIECE_LETTERS[piece.type] + disambig + (isCapture ? 'x' : '') + target;
+    }
+
+    // Add + for check and # for checkmate, based on the position after the move.
+    const next = applyMove(state, move);
+    const nextState = {
+        board: next.board,
+        turn: next.movedColor === 'w' ? 'b' : 'w',
+        castling: next.castling,
+        enPassant: next.enPassant,
+        halfmove: next.halfmove,
+        fullmove: state.fullmove,
+        history: []
+    };
+    const status = getStatus(nextState);
+    if (status === 'checkmate') text += '#';
+    else if (status === 'check') text += '+';
+    return text;
+}
+
+// ---- Computer opponent ----
+
+// Strength levels. Lower ratings pick a random move more often and look less deep.
+// Levels from 2100 up search with a time limit (`time` in milliseconds) and look deeper.
+const LEVELS = [
+    { rating: 250, depth: 1, time: 100000, random: 0.85, noise: 0 },
+    { rating: 400, depth: 1, time: 100000, random: 0.65, noise: 25 },
+    { rating: 600, depth: 1, time: 100000, random: 0.45, noise: 40 },
+    { rating: 800, depth: 2, time: 100000, random: 0.25, noise: 50 },
+    { rating: 1000, depth: 2, time: 100000, random: 0.12, noise: 60 },
+    { rating: 1200, depth: 2, time: 100000, random: 0.05, noise: 70 },
+    { rating: 1500, depth: 3, time: 100000, random: 0.02, noise: 50 },
+    { rating: 1800, depth: 4, time: 100000, random: 0, noise: 25 },
+    { rating: 2100, depth: 6, time: 400, random: 0, noise: 0 },
+    { rating: 2400, depth: 8, time: 1100, random: 0, noise: 0 },
+    { rating: 2700, depth: 10, time: 2400, random: 0, noise: 0 }
+];
+
+const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+const MATE_SCORE = 100000;
+const INF = 1e9;
+
+// Piece-square tables (the simple evaluation function). Row 0 is rank 8.
+const PST = {
+    p: [
+          0,   0,   0,   0,   0,   0,   0,   0,
+         50,  50,  50,  50,  50,  50,  50,  50,
+         10,  10,  20,  30,  30,  20,  10,  10,
+          5,   5,  10,  25,  25,  10,   5,   5,
+          0,   0,   0,  20,  20,   0,   0,   0,
+          5,  -5, -10,   0,   0, -10,  -5,   5,
+          5,  10,  10, -20, -20,  10,  10,   5,
+          0,   0,   0,   0,   0,   0,   0,   0
+    ],
+    n: [
+        -50, -40, -30, -30, -30, -30, -40, -50,
+        -40, -20,   0,   0,   0,   0, -20, -40,
+        -30,   0,  10,  15,  15,  10,   0, -30,
+        -30,   5,  15,  20,  20,  15,   5, -30,
+        -30,   0,  15,  20,  20,  15,   0, -30,
+        -30,   5,  10,  15,  15,  10,   5, -30,
+        -40, -20,   0,   5,   5,   0, -20, -40,
+        -50, -40, -30, -30, -30, -30, -40, -50
+    ],
+    b: [
+        -20, -10, -10, -10, -10, -10, -10, -20,
+        -10,   0,   0,   0,   0,   0,   0, -10,
+        -10,   0,   5,  10,  10,   5,   0, -10,
+        -10,   5,   5,  10,  10,   5,   5, -10,
+        -10,   0,  10,  10,  10,  10,   0, -10,
+        -10,  10,  10,  10,  10,  10,  10, -10,
+        -10,   5,   0,   0,   0,   0,   5, -10,
+        -20, -10, -10, -10, -10, -10, -10, -20
+    ],
+    r: [
+          0,   0,   0,   0,   0,   0,   0,   0,
+          5,  10,  10,  10,  10,  10,  10,   5,
+         -5,   0,   0,   0,   0,   0,   0,  -5,
+         -5,   0,   0,   0,   0,   0,   0,  -5,
+         -5,   0,   0,   0,   0,   0,   0,  -5,
+         -5,   0,   0,   0,   0,   0,   0,  -5,
+         -5,   0,   0,   0,   0,   0,   0,  -5,
+          0,   0,   0,   5,   5,   0,   0,   0
+    ],
+    q: [
+        -20, -10, -10,  -5,  -5, -10, -10, -20,
+        -10,   0,   0,   0,   0,   0,   0, -10,
+        -10,   0,   5,   5,   5,   5,   0, -10,
+         -5,   0,   5,   5,   5,   5,   0,  -5,
+          0,   0,   5,   5,   5,   5,   0,  -5,
+        -10,   5,   5,   5,   5,   5,   0, -10,
+        -10,   0,   5,   0,   0,   0,   0, -10,
+        -20, -10, -10,  -5,  -5, -10, -10, -20
+    ],
+    k: [
+        -30, -40, -40, -50, -50, -40, -40, -30,
+        -30, -40, -40, -50, -50, -40, -40, -30,
+        -30, -40, -40, -50, -50, -40, -40, -30,
+        -30, -40, -40, -50, -50, -40, -40, -30,
+        -20, -30, -30, -40, -40, -30, -30, -20,
+        -10, -20, -20, -20, -20, -20, -20, -10,
+         20,  20,   0,   0,   0,   0,  20,  20,
+         20,  30,  10,   0,   0,  10,  30,  20
+    ]
+};
+
+const KING_ENDGAME = [
+    -50, -40, -30, -20, -20, -30, -40, -50,
+    -30, -20, -10,   0,   0, -10, -20, -30,
+    -30, -10,  20,  30,  30,  20, -10, -30,
+    -30, -10,  30,  40,  40,  30, -10, -30,
+    -30, -10,  30,  40,  40,  30, -10, -30,
+    -30, -10,  20,  30,  30,  20, -10, -30,
+    -30, -30,   0,   0,   0,   0, -30, -30,
+    -50, -30, -30, -30, -30, -30, -30, -50
+];
+
+// Score the board from White's point of view: material, piece squares, bishop pair and pawn structure.
+function evaluateBoard(board) {
+    let score = 0;
+    let nonPawn = 0;
+    let whiteBishops = 0;
+    let blackBishops = 0;
+    const pawnFiles = { w: [0, 0, 0, 0, 0, 0, 0, 0], b: [0, 0, 0, 0, 0, 0, 0, 0] };
+    let whiteKing = null;
+    let blackKing = null;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (!p) continue;
+            const white = p.color === 'w';
+            const tr = white ? r : 7 - r; // mirror the tables for Black
+            if (p.type === 'k') {
+                if (white) whiteKing = { r: tr, c };
+                else blackKing = { r: tr, c };
+                score += (white ? 1 : -1) * PST.k[tr * 8 + c];
+            } else {
+                score += (white ? 1 : -1) * (PIECE_VALUES[p.type] + PST[p.type][tr * 8 + c]);
+                if (p.type === 'p') {
+                    pawnFiles[p.color][c]++;
+                } else {
+                    nonPawn += PIECE_VALUES[p.type];
+                    if (p.type === 'b') {
+                        if (white) whiteBishops++;
+                        else blackBishops++;
+                    }
+                }
+            }
+        }
+    }
+    if (whiteBishops >= 2) score += 30;
+    if (blackBishops >= 2) score -= 30;
+    for (let c = 0; c < 8; c++) {
+        if (pawnFiles.w[c] > 1) score -= 12 * (pawnFiles.w[c] - 1);
+        if (pawnFiles.b[c] > 1) score += 12 * (pawnFiles.b[c] - 1);
+        const wNeighbors = (c > 0 ? pawnFiles.w[c - 1] : 0) + (c < 7 ? pawnFiles.w[c + 1] : 0);
+        const bNeighbors = (c > 0 ? pawnFiles.b[c - 1] : 0) + (c < 7 ? pawnFiles.b[c + 1] : 0);
+        if (pawnFiles.w[c] > 0 && wNeighbors === 0) score -= 15 * pawnFiles.w[c];
+        if (pawnFiles.b[c] > 0 && bNeighbors === 0) score += 15 * pawnFiles.b[c];
+    }
+    // In the endgame the king should walk to the middle.
+    if (nonPawn <= 2400) {
+        if (whiteKing) score += KING_ENDGAME[whiteKing.r * 8 + whiteKing.c] - PST.k[whiteKing.r * 8 + whiteKing.c];
+        if (blackKing) score -= KING_ENDGAME[blackKing.r * 8 + blackKing.c] - PST.k[blackKing.r * 8 + blackKing.c];
+    }
+    return score;
+}
+
+function evaluateForTurn(state) {
+    const score = evaluateBoard(state.board);
+    return state.turn === 'w' ? score : -score;
+}
+
+// Build the state after a move, from an applyMove result.
+function childState(state, next) {
+    return {
+        board: next.board,
+        turn: next.movedColor === 'w' ? 'b' : 'w',
+        castling: next.castling,
+        enPassant: next.enPassant,
+        halfmove: next.halfmove,
+        fullmove: state.fullmove,
+        history: []
+    };
+}
+
+// ---- Search ----
+
+function sameMove(a, b) {
+    return !!a && !!b && a.from.r === b.from.r && a.from.c === b.from.c &&
+        a.to.r === b.to.r && a.to.c === b.to.c && (a.promotion || 'q') === (b.promotion || 'q');
+}
+
+function isCaptureOrPromotion(state, move) {
+    return !!(state.board[move.to.r][move.to.c] || move.enPassant || move.promotion);
+}
+
+function moveOrderScore(state, move) {
+    const target = state.board[move.to.r][move.to.c];
+    let score = 0;
+    if (target) {
+        score += 10 * PIECE_VALUES[target.type] - PIECE_VALUES[state.board[move.from.r][move.from.c].type];
+    }
+    if (move.enPassant) score += 105;
+    if (move.promotion) score += 800 + PIECE_VALUES[move.promotion];
+    return score;
+}
+
+// Zobrist keys for the transposition table.
+const ZOBRIST = (function () {
+    let seed = 0x9e3779b9;
+    function next() {
+        seed ^= seed << 13; seed >>>= 0;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5; seed >>>= 0;
+        return seed | 0;
+    }
+    const pieces = {};
+    for (const t of ['p', 'n', 'b', 'r', 'q', 'k']) {
+        for (const col of ['w', 'b']) {
+            const arr = [];
+            for (let i = 0; i < 64; i++) arr.push(next());
+            pieces[t + col] = arr;
+        }
+    }
+    return {
+        pieces,
+        castling: [next(), next(), next(), next()],
+        ep: [next(), next(), next(), next(), next(), next(), next(), next()],
+        side: next()
+    };
+})();
+
+function hashState(state) {
+    let h = 0;
+    const board = state.board;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (p) h ^= ZOBRIST.pieces[p.type + p.color][r * 8 + c];
+        }
+    }
+    if (state.castling.wk) h ^= ZOBRIST.castling[0];
+    if (state.castling.wq) h ^= ZOBRIST.castling[1];
+    if (state.castling.bk) h ^= ZOBRIST.castling[2];
+    if (state.castling.bq) h ^= ZOBRIST.castling[3];
+    if (state.enPassant) h ^= ZOBRIST.ep[state.enPassant.c];
+    if (state.turn === 'w') h ^= ZOBRIST.side;
+    return h;
+}
+
+const TT_EXACT = 0, TT_LOWER = 1, TT_UPPER = 2;
+
+function createSearchContext(timeMs) {
+    return {
+        nodes: 0,
+        deadline: Date.now() + (timeMs || 100000),
+        tt: new Map(),
+        killers: [],
+        history: new Int32Array(4096),
+        stop: false
+    };
+}
+
+function historyIndex(move) {
+    return (move.from.r * 8 + move.from.c) * 64 + (move.to.r * 8 + move.to.c);
+}
+
+function orderScore(ctx, state, move, ttMove, ply) {
+    if (sameMove(move, ttMove)) return 10000000;
+    const capture = moveOrderScore(state, move);
+    if (capture > 0) return capture;
+    const killers = ctx.killers[ply];
+    if (killers) {
+        if (sameMove(move, killers[0])) return 9000;
+        if (sameMove(move, killers[1])) return 8000;
+    }
+    return ctx.history[historyIndex(move)] || 0;
+}
+
+function checkTime(ctx) {
+    if ((ctx.nodes & 1023) === 0 && Date.now() >= ctx.deadline) ctx.stop = true;
+}
+
+// Look only at captures and promotions at the end of the search, so the player does not
+// stop thinking in the middle of a trade.
+function quiescence(ctx, state, alpha, beta) {
+    ctx.nodes++;
+    checkTime(ctx);
+    if (ctx.stop) return 0;
+
+    const standPat = evaluateForTurn(state);
+    if (standPat >= beta) return beta;
+    if (standPat > alpha) alpha = standPat;
+
+    const moves = legalMoves(state).filter(m => isCaptureOrPromotion(state, m));
+    if (moves.length === 0) return alpha;
+    moves.sort((a, b) => moveOrderScore(state, b) - moveOrderScore(state, a));
+    for (const move of moves) {
+        const child = childState(state, applyMove(state, move));
+        const score = -quiescence(ctx, child, -beta, -alpha);
+        if (ctx.stop) return 0;
+        if (score >= beta) return beta;
+        if (score > alpha) alpha = score;
+    }
+    return alpha;
+}
+
+// Negamax with alpha-beta pruning, a transposition table, quiescence and move ordering.
+// Returns the score for the side to move.
+function negamax(ctx, state, depth, alpha, beta, ply) {
+    ctx.nodes++;
+    checkTime(ctx);
+    if (ctx.stop) return 0;
+
+    if (depth <= 0) return quiescence(ctx, state, alpha, beta);
+
+    const key = hashState(state);
+    const entry = ctx.tt.get(key);
+    const alphaOrig = alpha;
+    let ttMove = null;
+    if (entry) {
+        ttMove = entry.move;
+        if (entry.depth >= depth) {
+            if (entry.flag === TT_EXACT) return entry.score;
+            if (entry.flag === TT_LOWER && entry.score >= beta) return entry.score;
+            if (entry.flag === TT_UPPER && entry.score <= alpha) return entry.score;
+        }
+    }
+
+    const moves = legalMoves(state);
+    if (moves.length === 0) {
+        return isKingInCheck(state.board, state.turn) ? -(MATE_SCORE + ply) : 0;
+    }
+
+    const scored = moves.map(m => ({ move: m, score: orderScore(ctx, state, m, ttMove, ply) }));
+    scored.sort((a, b) => b.score - a.score);
+
+    let best = -INF;
+    let bestMove = null;
+    for (const item of scored) {
+        const move = item.move;
+        const child = childState(state, applyMove(state, move));
+        const score = -negamax(ctx, child, depth - 1, -beta, -alpha, ply + 1);
+        if (ctx.stop) return 0;
+        if (score > best) {
+            best = score;
+            bestMove = move;
+        }
+        if (score > alpha) alpha = score;
+        if (alpha >= beta) {
+            if (!isCaptureOrPromotion(state, move)) {
+                if (!ctx.killers[ply]) ctx.killers[ply] = [null, null];
+                const killers = ctx.killers[ply];
+                if (!sameMove(move, killers[0])) {
+                    killers[1] = killers[0];
+                    killers[0] = move;
+                }
+                ctx.history[historyIndex(move)] += depth * depth;
+            }
+            break;
+        }
+    }
+
+    if (bestMove && !ctx.stop) {
+        const flag = best <= alphaOrig ? TT_UPPER : (best >= beta ? TT_LOWER : TT_EXACT);
+        if (ctx.tt.size > 200000) ctx.tt.clear();
+        ctx.tt.set(key, { depth, score: best, flag, move: bestMove });
+    }
+    return best;
+}
+
+// Search the root position with iterative deepening. Returns { move, score, depth, nodes }.
+// `score` is from the point of view of the side to move.
+function searchBestMove(state, level, rootMoves) {
+    const ctx = createSearchContext(level.time);
+    const maxDepth = level.depth || 4;
+    const moves = rootMoves || legalMoves(state);
+    if (moves.length === 0) return { move: null, score: 0, depth: 0, nodes: 0 };
+
+    let ordered = moves.slice();
+    let bestMove = ordered[0];
+    let bestScore = -INF;
+    let reachedDepth = 0;
+
+    for (let depth = 1; depth <= maxDepth; depth++) {
+        let alpha = -INF;
+        let iterationBest = null;
+        let iterationScore = -INF;
+        const scored = [];
+        for (const move of ordered) {
+            const child = childState(state, applyMove(state, move));
+            const score = -negamax(ctx, child, depth - 1, -INF, -alpha, 1);
+            if (ctx.stop) break;
+            scored.push({ move, score });
+            if (score > iterationScore) {
+                iterationScore = score;
+                iterationBest = move;
+            }
+            if (score > alpha) alpha = score;
+        }
+        if (ctx.stop || !iterationBest) break;
+        bestMove = iterationBest;
+        bestScore = iterationScore;
+        reachedDepth = depth;
+        if (Math.abs(bestScore) > MATE_SCORE / 2) break; // a forced mate is found
+        scored.sort((a, b) => b.score - a.score);
+        ordered = scored.map(item => item.move);
+        if (Date.now() >= ctx.deadline) break;
+    }
+    return { move: bestMove, score: bestScore, depth: reachedDepth, nodes: ctx.nodes };
+}
+
+// Pick a move for the side to move at the given level. `rand` returns a number from 0 to 1.
+// Weak levels play random moves or add noise to the score. Strong levels search with a time limit.
+function pickComputerMove(state, level, rand) {
+    rand = rand || Math.random;
+    const moves = legalMoves(state);
+    if (moves.length === 0) return null;
+
+    // Weak levels often play a random legal move.
+    if (level.random > 0 && rand() < level.random) {
+        return moves[Math.floor(rand() * moves.length)];
+    }
+
+    if (level.noise > 0) {
+        const ctx = createSearchContext(100000);
+        moves.sort((a, b) => moveOrderScore(state, b) - moveOrderScore(state, a));
+        let bestMove = moves[0];
+        let bestScore = -INF;
+        for (const move of moves) {
+            const child = childState(state, applyMove(state, move));
+            let score = -negamax(ctx, child, level.depth - 1, -INF, INF, 1);
+            score += (rand() * 2 - 1) * level.noise;
+            if (score > bestScore) {
+                bestScore = score;
+                bestMove = move;
+            }
+        }
+        return bestMove;
+    }
+
+    return searchBestMove(state, level, moves).move;
+}
+
+// Evaluation of a position from White's point of view, in centipawns (100 = one pawn).
+// Values near +MATE_SCORE mean White can mate soon; near -MATE_SCORE mean Black can mate soon.
+function evaluatePosition(state, level) {
+    const moves = legalMoves(state);
+    if (moves.length === 0) {
+        if (isKingInCheck(state.board, state.turn)) return state.turn === 'w' ? -MATE_SCORE : MATE_SCORE;
+        return 0;
+    }
+    const result = searchBestMove(state, level || { depth: 2, time: 400 }, moves);
+    return state.turn === 'w' ? result.score : -result.score;
+}
+
+// In Player vs Computer the computer plays Black. It accepts a draw when it is not ahead
+// (White's evaluation is 0 or more) and declines when it is winning.
+function computerAcceptsDraw(state) {
+    return evaluatePosition(state, { depth: 2, time: 600 }) >= 0;
+}
+
+// Review a finished game. `moves` is the list of move objects that were played, in order.
+// Returns one row per move: { move, san, evalWhite, loss, label }.
+// evalWhite is the evaluation after the move in centipawns from White's point of view.
+function analyzeGame(moves, depth) {
+    const level = { depth: depth || 3, time: 4000 };
+    let s = createInitialState();
+    let before = searchBestMove(s, level);
+    const rows = [];
+    for (const move of moves) {
+        const legal = legalMoves(s);
+        const legalMove = legal.find(m => sameMove(m, move));
+        if (!legalMove) break;
+        const mover = s.turn;
+        const san = toSAN(s, legalMove, legal);
+        const beforeForMover = before.score;
+        const wasBest = sameMove(legalMove, before.move);
+
+        const next = childState(s, applyMove(s, legalMove));
+        const nextMoves = legalMoves(next);
+        let afterResult = null;
+        let afterForMover;
+        if (nextMoves.length === 0) {
+            afterForMover = isKingInCheck(next.board, next.turn) ? MATE_SCORE : 0;
+        } else {
+            afterResult = searchBestMove(next, level, nextMoves);
+            afterForMover = -afterResult.score;
+        }
+
+        let loss = beforeForMover - afterForMover;
+        if (!isFinite(loss) || loss < 0) loss = 0;
+        if (loss > MATE_SCORE) loss = MATE_SCORE;
+        let label;
+        if (loss >= 300) label = 'Blunder';
+        else if (loss >= 120) label = 'Mistake';
+        else if (loss >= 50) label = 'Inaccuracy';
+        else if (wasBest) label = 'Best';
+        else label = 'Good';
+
+        const evalWhite = mover === 'w' ? afterForMover : -afterForMover;
+        rows.push({ move: legalMove, san, evalWhite, loss, label });
+
+        s = next;
+        before = afterResult || { move: null, score: -afterForMover };
+    }
+    return rows;
+}
+
+// Game status for the side to move: 'playing', 'check', 'checkmate', or 'stalemate'.
+function getStatus(state) {
+    const moves = legalMoves(state);
+    const inCheck = isKingInCheck(state.board, state.turn);
+    if (moves.length === 0) return inCheck ? 'checkmate' : 'stalemate';
+    return inCheck ? 'check' : 'playing';
+}
+
+// Export for Node tests.
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        FILES, inside, cloneBoard, createInitialBoard, createInitialState,
+        findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
+        legalMoves, makeMove, toSAN, getStatus,
+        LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
+        evaluatePosition, computerAcceptsDraw, analyzeGame, sameMove, hashState
+    };
+}
