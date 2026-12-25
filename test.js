@@ -4,7 +4,8 @@ const assert = require('assert');
 // The rules, search and analysis live in chess.js.
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
-    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, analyzeGame
+    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, analyzeGame,
+    toSAN, OPENING_BOOK
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -496,5 +497,70 @@ assert.ok(review[2].loss >= 300, 'g4 should lose a lot of score');
 assert.strictEqual(review[3].label, 'Best', 'Qh4# should be the best move');
 assert.ok(review[3].evalWhite < -90000, 'White is mated after Qh4#');
 assert.ok(review.every(r => ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'].includes(r.label)));
+
+// ---- Draw rules, opening book and analysis label tests ----
+
+// 39. Fifty-move rule: after 100 half moves without a pawn move or capture the game is a draw.
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.halfmove = 99;
+assert.strictEqual(getStatus(s), 'playing', '99 half moves is not a draw yet');
+move(s, 7, 7, 6, 6); // Kg2, no pawn move and no capture
+assert.strictEqual(s.halfmove, 100);
+assert.strictEqual(getStatus(s), 'fifty-move', '100 half moves should be a draw');
+
+// A pawn move resets the half move clock, so the draw does not come.
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[6][0] = { type: 'p', color: 'w' };
+s.halfmove = 99;
+move(s, 6, 0, 5, 0); // a3
+assert.strictEqual(s.halfmove, 0);
+assert.notStrictEqual(getStatus(s), 'fifty-move');
+
+// 40. Threefold repetition: the same position three times is a draw.
+s = createInitialState();
+const shuffle = () => {
+    move(s, 7, 6, 5, 5); // Nf3
+    move(s, 0, 6, 2, 5); // Nf6
+    move(s, 5, 5, 7, 6); // Ng1
+    move(s, 2, 5, 0, 6); // Ng8
+};
+shuffle();
+assert.strictEqual(getStatus(s), 'playing', 'two times the same position is not a draw yet');
+shuffle();
+assert.strictEqual(getStatus(s), 'threefold', 'three times the same position should be a draw');
+
+// 41. Every opening book line is legal and uses the same SAN as the move generator.
+for (const line of OPENING_BOOK) {
+    const bookState = createInitialState();
+    for (const san of line.split(' ')) {
+        const legal = legalMoves(bookState);
+        const found = legal.find(m => toSAN(bookState, m, legal) === san);
+        assert.ok(found, `book move ${san} in line "${line}" should be legal SAN`);
+        makeMove(bookState, found);
+    }
+}
+
+// 42. analyzeGame labels opening book moves as Book.
+function movesFromSAN(sans) {
+    const st = createInitialState();
+    const list = [];
+    for (const san of sans) {
+        const legal = legalMoves(st);
+        const m = legal.find(mm => toSAN(st, mm, legal) === san);
+        assert.ok(m, `${san} should be legal`);
+        list.push(m);
+        makeMove(st, m);
+    }
+    return list;
+}
+const italian = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), 3);
+assert.deepStrictEqual(italian.map(r => r.label), ['Book', 'Book', 'Book', 'Book', 'Book'], 'Italian opening moves should be Book');
+const oddGame = analyzeGame(movesFromSAN(['a3']), 3);
+assert.notStrictEqual(oddGame[0].label, 'Book', 'a3 is not a book move');
 
 console.log('All chess rule tests passed.');

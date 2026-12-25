@@ -7,14 +7,15 @@ A simple chess game that runs in the browser. Two players share one screen, or y
 - A clickable 8x8 board with pieces and coordinates. Click or drag a piece to move it.
 - Legal move hints: dots for empty squares and rings for captures.
 - Check, checkmate and stalemate are detected and shown.
+- Draw rules: the fifty-move rule (50 moves by each side with no pawn move and no capture) and threefold repetition (the same position three times). The game ends as a draw when either rule applies.
 - Castling on both sides, with the normal rules: no castling out of check, through check, or after the king or rook moves.
 - En passant and pawn promotion. The player picks the new piece.
 - A move list in standard chess notation (SAN): `e4`, `Nf3`, `exd5`, `Nge2`, `R1a2`, `e8=Q+`, `O-O`, `O-O-O`, `Qh4#`.
 - A list of captured pieces.
 - A "New game" button.
 - Resign and Offer draw buttons.
-- An Analyze game button for finished games. It shows an evaluation and a label (Best, Good, Inaccuracy, Mistake, Blunder) for each move, a short summary, and a board review: click a move to see that position.
-- An evaluation bar next to the board. White is at the bottom of the bar. The "Eval bar" button turns it on and off.
+- An Analyze game button for finished games. It shows an evaluation and a label for each move: Book (a known opening move), Best, Good, Inaccuracy, Mistake or Blunder. It also shows a short summary and a board review: click a move to see that position.
+- An evaluation bar next to the board. White is at the bottom of the bar. The search looks deeper over time while a player thinks, and the bar moves only when the search finds a better answer. The "Eval bar" button turns it on and off.
 
 ## Modes
 
@@ -44,5 +45,6 @@ node test.js
 - The computer always plays Black. You cannot pick the Black side yet.
 - The computer uses a simple board evaluation. The top levels search deeper, but they are not a full chess engine.
 - The analysis uses a short search (3 moves ahead). It can miss deep mistakes.
-- No draw rules by repetition or the fifty-move rule.
+- The opening book is small. It has about 50 main lines, so some known opening moves are not labeled Book.
+- No insufficient material rule.
 - No move history undo or takeback.
