@@ -15,11 +15,9 @@ jobs:
       - name: Assemble part files
         run: |
           set -e
-          if [ ! -d parts ]; then echo "no parts"; exit 0; fi
+          if [ ! -f parts/DONE ]; then echo "waiting for DONE"; exit 0; fi
           for name in book.js chess.js index.html test.js; do
-            if ls parts/$name.?* >/dev/null 2>&1; then
-              cat parts/$name.?* | base64 -d | gunzip > $name
-            fi
+            cat parts/$name.?* | base64 -d | gunzip > $name
           done
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
