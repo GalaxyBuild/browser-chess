@@ -83,6 +83,61 @@ body {
     filter: brightness(1.1);
 }
 
+.mode-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: var(--panel-bg);
+    border-radius: 8px;
+}
+
+.mode-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+}
+
+.mode-label,
+.rating-label {
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.mode-bar label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.rating-label {
+    margin-left: auto;
+}
+
+#ratingSelect {
+    padding: 6px 8px;
+    font-size: 0.95rem;
+    color: var(--text);
+    background: #22272e;
+    border: 1px solid #444c56;
+    border-radius: 6px;
+}
+
+#ratingSelect:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+@media (max-width: 820px) {
+    .rating-label {
+        margin-left: 0;
+    }
+}
+
 .game-area {
     display: flex;
     gap: 24px;
@@ -313,6 +368,17 @@ body {
             <button id="resetBtn" class="reset-btn" type="button">New game</button>
         </section>
 
+        <section class="mode-bar">
+            <div class="mode-group">
+                <span class="mode-label">Mode</span>
+                <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
+                <label><input type="radio" name="mode" value="pvc" /> Play computer</label>
+            </div>
+            <label class="rating-label">Computer rating
+                <select id="ratingSelect"></select>
+            </label>
+        </section>
+
         <section class="game-area">
             <div class="board-wrap">
                 <div id="board" class="board" role="grid" aria-label="Chess board"></div>
@@ -332,7 +398,7 @@ body {
             </aside>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you are White and stay at the bottom.</p>
     </main>
 
     <script id="chess-rules">
@@ -762,6 +828,123 @@ function toSAN(state, move, legal) {
     return text;
 }
 
+// ---- Computer opponent ----
+
+// Strength levels. Lower ratings pick a random move more often and look less deep.
+const LEVELS = [
+    { rating: 250, depth: 1, random: 0.85, noise: 0 },
+    { rating: 400, depth: 1, random: 0.65, noise: 25 },
+    { rating: 600, depth: 1, random: 0.45, noise: 40 },
+    { rating: 800, depth: 2, random: 0.25, noise: 50 },
+    { rating: 1000, depth: 2, random: 0.12, noise: 60 },
+    { rating: 1200, depth: 2, random: 0.05, noise: 70 },
+    { rating: 1500, depth: 3, random: 0.02, noise: 50 },
+    { rating: 1800, depth: 4, random: 0, noise: 25 },
+    { rating: 2100, depth: 4, random: 0, noise: 0 }
+];
+
+const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+const MATE_SCORE = 100000;
+
+// Score the board from White's point of view: material plus small position bonuses.
+function evaluateBoard(board) {
+    let score = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (!p) continue;
+            const sign = p.color === 'w' ? 1 : -1;
+            let value = PIECE_VALUES[p.type];
+            const advance = p.color === 'w' ? 7 - r : r; // 0 on the own back rank
+            const center = 3.5 - Math.abs(3.5 - c);
+            const centerRow = 3.5 - Math.abs(3.5 - r);
+            if (p.type === 'p') value += advance * 6 + center * 2;
+            else if (p.type === 'n' || p.type === 'b') value += center * 6 + centerRow * 4;
+            else if (p.type === 'q') value += center * 2;
+            else if (p.type === 'r') value += advance * 2;
+            score += sign * value;
+        }
+    }
+    return score;
+}
+
+function evaluateForTurn(state) {
+    const score = evaluateBoard(state.board);
+    return state.turn === 'w' ? score : -score;
+}
+
+// Build the state after a move, from an applyMove result.
+function childState(state, next) {
+    return {
+        board: next.board,
+        turn: next.movedColor === 'w' ? 'b' : 'w',
+        castling: next.castling,
+        enPassant: next.enPassant,
+        halfmove: next.halfmove,
+        fullmove: state.fullmove,
+        history: []
+    };
+}
+
+function moveOrderScore(state, move) {
+    const target = state.board[move.to.r][move.to.c];
+    let score = 0;
+    if (target) {
+        score += 10 * PIECE_VALUES[target.type] - PIECE_VALUES[state.board[move.from.r][move.from.c].type];
+    }
+    if (move.promotion) score += 800;
+    if (move.enPassant) score += 100;
+    return score;
+}
+
+// Negamax with alpha-beta pruning. Returns the score for the side to move.
+function negamax(state, depth, alpha, beta) {
+    if (depth === 0) return evaluateForTurn(state);
+    const moves = legalMoves(state);
+    if (moves.length === 0) {
+        return isKingInCheck(state.board, state.turn) ? -(MATE_SCORE + depth) : 0;
+    }
+    moves.sort((a, b) => moveOrderScore(state, b) - moveOrderScore(state, a));
+    let best = -Infinity;
+    for (const move of moves) {
+        const child = childState(state, applyMove(state, move));
+        const score = -negamax(child, depth - 1, -beta, -alpha);
+        if (score > best) best = score;
+        if (best > alpha) alpha = best;
+        if (alpha >= beta) break;
+    }
+    return best;
+}
+
+// Pick a move for the side to move at the given level. `rand` returns a number from 0 to 1.
+function pickComputerMove(state, level, rand) {
+    rand = rand || Math.random;
+    const moves = legalMoves(state);
+    if (moves.length === 0) return null;
+
+    // Weak levels often play a random legal move.
+    if (level.random > 0 && rand() < level.random) {
+        return moves[Math.floor(rand() * moves.length)];
+    }
+
+    moves.sort((a, b) => moveOrderScore(state, b) - moveOrderScore(state, a));
+    let bestMove = moves[0];
+    let bestScore = -Infinity;
+    let alpha = -Infinity;
+    for (const move of moves) {
+        const child = childState(state, applyMove(state, move));
+        const exact = level.noise > 0;
+        let score = -negamax(child, level.depth - 1, -Infinity, exact ? Infinity : -alpha);
+        if (exact) score += (rand() * 2 - 1) * level.noise;
+        if (score > bestScore) {
+            bestScore = score;
+            bestMove = move;
+        }
+        if (!exact && score > alpha) alpha = score;
+    }
+    return bestMove;
+}
+
 // Game status for the side to move: 'playing', 'check', 'checkmate', or 'stalemate'.
 function getStatus(state) {
     const moves = legalMoves(state);
@@ -775,7 +958,8 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
-        legalMoves, makeMove, toSAN, getStatus
+        legalMoves, makeMove, toSAN, getStatus,
+        LEVELS, evaluateBoard, negamax, pickComputerMove
     };
 }
     </script>
@@ -801,6 +985,14 @@ let legalForSelected = [];    // legal moves for the selected piece
 let lastMove = null;          // { from, to } for highlighting
 let pendingPromotion = null;  // { from, to }
 let captured = { w: [], b: [] }; // pieces captured BY each color
+let mode = 'pvp';             // 'pvp' = two players, 'pvc' = player (White) vs computer (Black)
+let computerLevel = null;     // level object from LEVELS
+let thinking = false;         // true while the computer is about to move
+let computerTimer = null;
+let computerToken = 0;        // guards against a stale computer move
+
+const ratingSelect = document.getElementById('ratingSelect');
+const modeInputs = document.querySelectorAll('input[name="mode"]');
 
 function opposite(color) {
     return color === 'w' ? 'b' : 'w';
@@ -815,9 +1007,14 @@ function render() {
     const status = getStatus(state);
     const inCheck = isKingInCheck(state.board, state.turn);
     const kingSquare = inCheck ? findKing(state.board, state.turn) : null;
+    // In two-player mode the side to move is always at the bottom.
+    // In Player vs Computer, the player (White) stays at the bottom.
+    const flipped = mode === 'pvp' && state.turn === 'b';
 
-    for (let r = 0; r < 8; r++) {
-        for (let c = 0; c < 8; c++) {
+    for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+            const r = flipped ? 7 - vr : vr;
+            const c = flipped ? 7 - vc : vc;
             const square = document.createElement('div');
             square.className = 'square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
             square.dataset.r = r;
@@ -853,14 +1050,14 @@ function render() {
                 }
             }
 
-            // Coordinates
-            if (c === 0) {
+            // Coordinates, based on where the square sits on the screen.
+            if (vc === 0) {
                 const rank = document.createElement('span');
                 rank.className = 'coord rank';
                 rank.textContent = 8 - r;
                 square.appendChild(rank);
             }
-            if (r === 7) {
+            if (vr === 7) {
                 const file = document.createElement('span');
                 file.className = 'coord file';
                 file.textContent = FILES[c];
@@ -869,7 +1066,7 @@ function render() {
 
             square.addEventListener('click', () => onSquareClick(r, c));
             const gameOver = status === 'checkmate' || status === 'stalemate';
-            if (piece && piece.color === state.turn && !gameOver && !pendingPromotion) {
+            if (piece && piece.color === state.turn && !gameOver && !pendingPromotion && !thinking) {
                 square.draggable = true;
                 square.addEventListener('dragstart', e => onDragStart(e, r, c));
                 square.addEventListener('dragend', onDragEnd);
@@ -888,11 +1085,14 @@ function pieceTypeName(type) {
 }
 
 function renderStatus(status) {
-    turnEl.textContent = colorName(state.turn) + ' to move';
+    const computerTurn = mode === 'pvc' && state.turn === 'b';
+    turnEl.textContent = colorName(state.turn) + (computerTurn ? ' (computer)' : '') + ' to move';
     if (status === 'checkmate') {
         messageEl.textContent = `Checkmate! ${colorName(opposite(state.turn))} wins.`;
     } else if (status === 'stalemate') {
         messageEl.textContent = 'Stalemate. The game is a draw.';
+    } else if (thinking) {
+        messageEl.textContent = 'Computer is thinking...';
     } else if (status === 'check') {
         messageEl.textContent = `${colorName(state.turn)} is in check.`;
     } else {
@@ -919,7 +1119,7 @@ function renderCaptured() {
 }
 
 function onSquareClick(r, c) {
-    if (pendingPromotion) return;
+    if (pendingPromotion || thinking) return;
     const status = getStatus(state);
     if (status === 'checkmate' || status === 'stalemate') return;
 
@@ -972,7 +1172,7 @@ let dragging = null;   // { r, c } or null
 let dragMoved = false; // true when the drop made a move or opened the promotion picker
 
 function onDragStart(e, r, c) {
-    if (pendingPromotion) {
+    if (pendingPromotion || thinking) {
         e.preventDefault();
         return;
     }
@@ -1063,10 +1263,16 @@ function doMove(move) {
         selected = null;
         legalForSelected = [];
         render();
+        maybeComputerMove();
     }
 }
 
-resetBtn.addEventListener('click', () => {
+// Start a new game and keep the current mode and computer rating.
+function startNewGame() {
+    if (computerTimer) clearTimeout(computerTimer);
+    computerTimer = null;
+    computerToken++;
+    thinking = false;
     state = createInitialState();
     selected = null;
     legalForSelected = [];
@@ -1075,6 +1281,55 @@ resetBtn.addEventListener('click', () => {
     captured = { w: [], b: [] };
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
     render();
+}
+
+// Let the computer (Black) move in Player vs Computer mode.
+function maybeComputerMove() {
+    if (mode !== 'pvc' || thinking || state.turn !== 'b') return;
+    const status = getStatus(state);
+    if (status === 'checkmate' || status === 'stalemate') return;
+    thinking = true;
+    render();
+    const token = ++computerToken;
+    computerTimer = setTimeout(() => {
+        computerTimer = null;
+        if (token !== computerToken) return;
+        const move = pickComputerMove(state, computerLevel);
+        thinking = false;
+        if (move) doMove(move);
+        else render();
+    }, 300);
+}
+
+function updateControls() {
+    ratingSelect.disabled = mode !== 'pvc';
+}
+
+resetBtn.addEventListener('click', startNewGame);
+
+// Fill the rating list from LEVELS.
+for (const level of LEVELS) {
+    const option = document.createElement('option');
+    option.value = String(level.rating);
+    option.textContent = String(level.rating);
+    ratingSelect.appendChild(option);
+}
+computerLevel = LEVELS.find(level => level.rating === 800) || LEVELS[0];
+ratingSelect.value = String(computerLevel.rating);
+updateControls();
+
+for (const input of modeInputs) {
+    input.addEventListener('change', () => {
+        if (!input.checked) return;
+        mode = input.value;
+        updateControls();
+        startNewGame();
+    });
+}
+
+ratingSelect.addEventListener('change', () => {
+    computerLevel = LEVELS.find(level => String(level.rating) === ratingSelect.value) || computerLevel;
+    startNewGame();
 });
 
 render();
