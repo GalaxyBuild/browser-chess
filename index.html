@@ -126,6 +126,10 @@ body {
     background: var(--dark-square);
 }
 
+.square[draggable="true"] {
+    cursor: grab;
+}
+
 .square.last-move {
     background-color: var(--last-move);
 }
@@ -261,7 +265,8 @@ body {
 
 .move-list {
     margin: 0;
-    padding-left: 24px;
+    padding-left: 0;
+    list-style: none;
     max-height: 260px;
     overflow-y: auto;
     font-family: Consolas, 'Courier New', monospace;
@@ -327,7 +332,7 @@ body {
             </aside>
         </section>
 
-        <p class="hint">Click a piece to pick it up, then click a marked square to move it. Click the same piece again to cancel.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel.</p>
     </main>
 
     <script id="chess-rules">
@@ -690,10 +695,9 @@ function makeMove(state, move) {
         m.to.r === move.to.r && m.to.c === move.to.c && (m.promotion || 'q') === (move.promotion || 'q'));
     if (!ok) return false;
 
-    const piece = state.board[move.from.r][move.from.c];
-    const label = formatMove(piece, move, state.turn);
     const legalMove = legal.find(m => m.from.r === move.from.r && m.from.c === move.from.c &&
         m.to.r === move.to.r && m.to.c === move.to.c && (m.promotion || 'q') === (move.promotion || 'q'));
+    const label = toSAN(state, legalMove, legal);
     const next = applyMove(state, legalMove);
     state.board = next.board;
     state.castling = next.castling;
@@ -705,10 +709,57 @@ function makeMove(state, move) {
     return true;
 }
 
-function formatMove(piece, move, color) {
-    const to = FILES[move.to.c] + (8 - move.to.r);
-    const from = FILES[move.from.c] + (8 - move.from.r);
-    return `${color === 'w' ? 'White' : 'Black'} ${piece.type.toUpperCase()} ${from}-${to}${move.castle ? ' (castle)' : ''}`;
+const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
+
+// Standard algebraic notation (SAN) for a legal move. `state` is the position before the move.
+function toSAN(state, move, legal) {
+    const board = state.board;
+    const piece = board[move.from.r][move.from.c];
+    const isCapture = !!board[move.to.r][move.to.c] || !!move.enPassant;
+    const target = FILES[move.to.c] + (8 - move.to.r);
+
+    let text;
+    if (move.castle === 'k') {
+        text = 'O-O';
+    } else if (move.castle === 'q') {
+        text = 'O-O-O';
+    } else if (piece.type === 'p') {
+        text = isCapture ? FILES[move.from.c] + 'x' + target : target;
+        if (move.promotion) text += '=' + move.promotion.toUpperCase();
+    } else {
+        // Disambiguate when another piece of the same type can also move to the target.
+        const others = legal.filter(m =>
+            !(m.from.r === move.from.r && m.from.c === move.from.c) &&
+            m.to.r === move.to.r && m.to.c === move.to.c &&
+            board[m.from.r][m.from.c] &&
+            board[m.from.r][m.from.c].type === piece.type &&
+            board[m.from.r][m.from.c].color === piece.color);
+        let disambig = '';
+        if (others.length > 0) {
+            const sameFile = others.some(m => m.from.c === move.from.c);
+            const sameRank = others.some(m => m.from.r === move.from.r);
+            if (!sameFile) disambig = FILES[move.from.c];
+            else if (!sameRank) disambig = String(8 - move.from.r);
+            else disambig = FILES[move.from.c] + (8 - move.from.r);
+        }
+        text = PIECE_LETTERS[piece.type] + disambig + (isCapture ? 'x' : '') + target;
+    }
+
+    // Add + for check and # for checkmate, based on the position after the move.
+    const next = applyMove(state, move);
+    const nextState = {
+        board: next.board,
+        turn: next.movedColor === 'w' ? 'b' : 'w',
+        castling: next.castling,
+        enPassant: next.enPassant,
+        halfmove: next.halfmove,
+        fullmove: state.fullmove,
+        history: []
+    };
+    const status = getStatus(nextState);
+    if (status === 'checkmate') text += '#';
+    else if (status === 'check') text += '+';
+    return text;
 }
 
 // Game status for the side to move: 'playing', 'check', 'checkmate', or 'stalemate'.
@@ -724,7 +775,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
-        legalMoves, makeMove, getStatus
+        legalMoves, makeMove, toSAN, getStatus
     };
 }
     </script>
@@ -817,6 +868,12 @@ function render() {
             }
 
             square.addEventListener('click', () => onSquareClick(r, c));
+            const gameOver = status === 'checkmate' || status === 'stalemate';
+            if (piece && piece.color === state.turn && !gameOver && !pendingPromotion) {
+                square.draggable = true;
+                square.addEventListener('dragstart', e => onDragStart(e, r, c));
+                square.addEventListener('dragend', onDragEnd);
+            }
             boardEl.appendChild(square);
         }
     }
@@ -850,7 +907,7 @@ function renderMoves() {
         const li = document.createElement('li');
         const whiteMove = state.history[i * 2];
         const blackMove = state.history[i * 2 + 1];
-        li.textContent = blackMove ? `${whiteMove} / ${blackMove}` : whiteMove;
+        li.textContent = `${i + 1}. ${whiteMove}` + (blackMove ? ` ${blackMove}` : '');
         moveListEl.appendChild(li);
     }
     moveListEl.scrollTop = moveListEl.scrollHeight;
@@ -883,23 +940,88 @@ function onSquareClick(r, c) {
 
     // Move to a legal target
     if (selected) {
-        const candidates = legalForSelected.filter(m => m.to.r === r && m.to.c === c);
-        if (candidates.length > 0) {
-            if (candidates.length > 1 && candidates[0].promotion) {
-                // Pawn promotion: pick a piece, then move.
-                pendingPromotion = { from: selected, to: { r, c }, candidates };
-                showPromotionDialog();
-                return;
-            }
-            doMove(candidates[0]);
-            return;
-        }
+        if (attemptMoveTo(r, c)) return;
         // Clicked an empty or enemy square that is not a target: clear selection.
         selected = null;
         legalForSelected = [];
         render();
     }
 }
+
+// Try to move the selected piece to (r, c). Returns true if the game acted on it.
+function attemptMoveTo(r, c) {
+    if (!selected) return false;
+    const candidates = legalForSelected.filter(m => m.to.r === r && m.to.c === c);
+    if (candidates.length === 0) return false;
+    if (candidates.length > 1 && candidates[0].promotion) {
+        // Pawn promotion: pick a piece, then move.
+        pendingPromotion = { from: selected, to: { r, c }, candidates };
+        showPromotionDialog();
+        return true;
+    }
+    doMove(candidates[0]);
+    return true;
+}
+
+function squareElement(r, c) {
+    return boardEl.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
+}
+
+// Drag and drop. The drag starts on a square with a piece of the side to move.
+let dragging = null;   // { r, c } or null
+let dragMoved = false; // true when the drop made a move or opened the promotion picker
+
+function onDragStart(e, r, c) {
+    if (pendingPromotion) {
+        e.preventDefault();
+        return;
+    }
+    const status = getStatus(state);
+    if (status === 'checkmate' || status === 'stalemate') {
+        e.preventDefault();
+        return;
+    }
+    dragging = { r, c };
+    dragMoved = false;
+    selected = { r, c };
+    legalForSelected = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
+
+    // Show the hints by hand. A full render would replace the dragged square and stop the drag.
+    const source = squareElement(r, c);
+    if (source) source.classList.add('selected');
+    for (const m of legalForSelected) {
+        const targetEl = squareElement(m.to.r, m.to.c);
+        if (!targetEl) continue;
+        const marker = document.createElement('span');
+        marker.className = (state.board[m.to.r][m.to.c] || m.enPassant) ? 'ring' : 'dot';
+        targetEl.appendChild(marker);
+    }
+
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', `${r},${c}`);
+}
+
+function onDragEnd() {
+    dragging = null;
+    if (!dragMoved) {
+        selected = null;
+        legalForSelected = [];
+        render();
+    }
+    dragMoved = false;
+}
+
+boardEl.addEventListener('dragover', e => {
+    if (dragging) e.preventDefault();
+});
+
+boardEl.addEventListener('drop', e => {
+    if (!dragging) return;
+    e.preventDefault();
+    const square = e.target.closest('.square');
+    if (!square) return;
+    dragMoved = attemptMoveTo(Number(square.dataset.r), Number(square.dataset.c));
+});
 
 // Show a small menu over the promotion square. The player picks a piece.
 function showPromotionDialog() {
