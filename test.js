@@ -104,4 +104,277 @@ s.turn = 'b';
 assert.strictEqual(getStatus(s), 'check');
 assert.ok(legalMoves(s).length > 0);
 
+// ---- Notation (SAN) tests ----
+
+function emptyState(turn) {
+    const s = createInitialState();
+    s.board = s.board.map(row => row.map(() => null));
+    s.castling = { wk: false, wq: false, bk: false, bq: false };
+    s.turn = turn;
+    return s;
+}
+
+// 9. Opening moves use SAN, and the move list reads 1. e4 e5 2. Nf3.
+s = createInitialState();
+move(s, 6, 4, 4, 4); // e4
+move(s, 1, 4, 3, 4); // e5
+move(s, 7, 6, 5, 5); // Nf3
+assert.deepStrictEqual(s.history, ['e4', 'e5', 'Nf3']);
+
+// 10. Fool's mate ends with Qh4#.
+s = createInitialState();
+move(s, 6, 5, 5, 5); // f3
+move(s, 1, 4, 3, 4); // e5
+move(s, 6, 6, 4, 6); // g4
+move(s, 0, 3, 4, 7); // Qh4#
+assert.strictEqual(s.history[3], 'Qh4#');
+
+// 11. Castling notation for both sides.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][7] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wk = true;
+move(s, 7, 4, 7, 6);
+assert.strictEqual(s.history[0], 'O-O');
+
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wq = true;
+move(s, 7, 4, 7, 2);
+assert.strictEqual(s.history[0], 'O-O-O');
+
+// 12. File disambiguation: knights on c3 and g1 both reach e2.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][2] = { type: 'n', color: 'w' }; // c3
+s.board[7][6] = { type: 'n', color: 'w' }; // g1
+move(s, 7, 6, 6, 4); // Nge2
+assert.strictEqual(s.history[0], 'Nge2');
+
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][2] = { type: 'n', color: 'w' }; // c3
+s.board[7][6] = { type: 'n', color: 'w' }; // g1
+move(s, 5, 2, 6, 4); // Nce2
+assert.strictEqual(s.history[0], 'Nce2');
+
+// 13. Rank disambiguation: rooks on a1 and a3 both reach a2.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][0] = { type: 'r', color: 'w' }; // a1
+s.board[5][0] = { type: 'r', color: 'w' }; // a3
+move(s, 7, 0, 6, 0); // R1a2
+assert.strictEqual(s.history[0], 'R1a2');
+
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][0] = { type: 'r', color: 'w' }; // a1
+s.board[5][0] = { type: 'r', color: 'w' }; // a3
+move(s, 5, 0, 6, 0); // R3a2
+assert.strictEqual(s.history[0], 'R3a2');
+
+// 14. File and rank: queens on a1, a3 and c1 all reach b2.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][0] = { type: 'q', color: 'w' }; // a1
+s.board[5][0] = { type: 'q', color: 'w' }; // a3
+s.board[7][2] = { type: 'q', color: 'w' }; // c1
+move(s, 7, 0, 6, 1); // Qa1b2
+assert.strictEqual(s.history[0], 'Qa1b2');
+
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][0] = { type: 'q', color: 'w' }; // a1
+s.board[5][0] = { type: 'q', color: 'w' }; // a3
+s.board[7][2] = { type: 'q', color: 'w' }; // c1
+move(s, 7, 2, 6, 1); // Qcb2
+assert.strictEqual(s.history[0], 'Qcb2');
+
+// 15. Pawn capture, en passant, promotion.
+s = emptyState('w');
+s.board[7][0] = { type: 'k', color: 'w' };
+s.board[0][7] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' }; // e4
+s.board[3][3] = { type: 'p', color: 'b' }; // d5
+move(s, 4, 4, 3, 3);
+assert.strictEqual(s.history[0], 'exd5');
+
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[3][4] = { type: 'p', color: 'w' }; // e5
+s.board[3][3] = { type: 'p', color: 'b' }; // d5
+s.enPassant = { r: 2, c: 3 }; // d6
+move(s, 3, 4, 2, 3);
+assert.strictEqual(s.history[0], 'exd6');
+
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][0] = { type: 'k', color: 'b' };
+s.board[1][4] = { type: 'p', color: 'w' }; // e7
+move(s, 1, 4, 0, 4, 'q'); // e8=Q+ (checks the king on a8)
+assert.strictEqual(s.history[0], 'e8=Q+');
+
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' };
+s.board[0][7] = { type: 'k', color: 'b' };
+s.board[1][1] = { type: 'p', color: 'w' }; // b7
+s.board[0][0] = { type: 'r', color: 'b' }; // a8
+move(s, 1, 1, 0, 0, 'q');
+assert.strictEqual(s.history[0], 'bxa8=Q+');
+
+// 16. Check mark on a normal move.
+s = emptyState('w');
+s.board[7][0] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' }; // e8
+s.board[7][3] = { type: 'r', color: 'w' }; // d1
+move(s, 7, 3, 7, 4); // Re1+
+assert.strictEqual(s.history[0], 'Re1+');
+
+// ---- Castling tests for both sides ----
+
+// 17. White queenside: king e1 to c1, rook a1 to d1.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wq = true;
+move(s, 7, 4, 7, 2);
+assert.deepStrictEqual(s.board[7][2], { type: 'k', color: 'w' });
+assert.deepStrictEqual(s.board[7][3], { type: 'r', color: 'w' });
+assert.strictEqual(s.board[7][4], null);
+assert.strictEqual(s.board[7][0], null);
+assert.strictEqual(s.castling.wq, false);
+
+// 18. Black queenside: king e8 to c8, rook a8 to d8.
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.castling.bq = true;
+move(s, 0, 4, 0, 2);
+assert.deepStrictEqual(s.board[0][2], { type: 'k', color: 'b' });
+assert.deepStrictEqual(s.board[0][3], { type: 'r', color: 'b' });
+assert.strictEqual(s.board[0][4], null);
+assert.strictEqual(s.board[0][0], null);
+assert.strictEqual(s.castling.bq, false);
+
+// 19. Black kingside: king e8 to g8, rook h8 to f8.
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.castling.bk = true;
+move(s, 0, 4, 0, 6);
+assert.deepStrictEqual(s.board[0][6], { type: 'k', color: 'b' });
+assert.deepStrictEqual(s.board[0][5], { type: 'r', color: 'b' });
+assert.strictEqual(s.castling.bk, false);
+
+// 20. White cannot castle queenside through check (d1 attacked).
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][3] = { type: 'r', color: 'b' }; // d8 rook
+s.board[0][7] = { type: 'k', color: 'b' };
+s.castling.wq = true;
+assert.strictEqual(legalMoves(s, 'w').filter(m => m.castle === 'q').length, 0, 'white cannot castle queenside through check');
+
+// 21. b1 attacked does not stop queenside castling.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][1] = { type: 'r', color: 'b' }; // b8 rook
+s.board[0][7] = { type: 'k', color: 'b' };
+s.castling.wq = true;
+assert.strictEqual(legalMoves(s, 'w').filter(m => m.castle === 'q').length, 1, 'b1 being attacked is allowed');
+
+// 22. Black cannot castle through check (d8 and f8 attacked).
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[7][3] = { type: 'r', color: 'w' }; // d1 rook
+s.board[7][5] = { type: 'r', color: 'w' }; // f1 rook
+s.board[7][4] = { type: 'k', color: 'w' };
+s.castling.bq = true;
+s.castling.bk = true;
+const blackCastles = legalMoves(s, 'b').filter(m => m.castle);
+assert.strictEqual(blackCastles.length, 0, 'black cannot castle through check');
+
+// 23. Black cannot castle out of check.
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[7][4] = { type: 'r', color: 'w' }; // e1 rook checks e8
+s.board[7][0] = { type: 'k', color: 'w' };
+s.castling.bq = true;
+s.castling.bk = true;
+assert.strictEqual(legalMoves(s, 'b').filter(m => m.castle).length, 0, 'black cannot castle out of check');
+
+// 24. White cannot castle after the h1 rook moved away and back.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][7] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wk = true;
+move(s, 7, 7, 6, 7); // Rh2
+move(s, 0, 4, 0, 3); // Kd8
+move(s, 6, 7, 7, 7); // Rh1
+move(s, 0, 3, 0, 4); // Ke8
+assert.strictEqual(s.history.filter(h => h.includes('O-O')).length, 0);
+assert.strictEqual(legalMoves(s, 'w').filter(m => m.castle).length, 0, 'no castling after the rook moved');
+
+// 25. White cannot castle after the king moved away and back.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][7] = { type: 'r', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wk = true;
+s.castling.wq = true;
+move(s, 7, 4, 7, 3); // Kd1
+move(s, 0, 4, 0, 3); // Kd8
+move(s, 7, 3, 7, 4); // Ke1
+move(s, 0, 3, 0, 4); // Ke8
+assert.strictEqual(legalMoves(s, 'w').filter(m => m.castle).length, 0, 'no castling after the king moved');
+
+// 26. Black cannot castle after the a8 rook moved away and back.
+s = emptyState('b');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.castling.bq = true;
+s.castling.bk = true;
+move(s, 0, 0, 1, 0); // Ra7
+move(s, 7, 4, 7, 3); // Kd1
+move(s, 1, 0, 0, 0); // Ra8
+move(s, 7, 3, 7, 4); // Ke1
+const blackCastles2 = legalMoves(s, 'b').filter(m => m.castle);
+assert.deepStrictEqual(blackCastles2.map(m => m.castle), ['k'], 'black keeps kingside only after the a8 rook moved');
+
+// 27. No castling after the rook is captured on its home square.
+s = emptyState('w');
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[3][7] = { type: 'r', color: 'w' }; // h5 rook takes h8
+s.board[7][4] = { type: 'k', color: 'w' };
+s.castling.bk = true;
+s.castling.bq = true;
+move(s, 3, 7, 0, 7); // Rxh8+
+assert.strictEqual(s.castling.bk, false);
+assert.strictEqual(s.castling.bq, true);
+assert.strictEqual(s.history[0], 'Rxh8+');
+
 console.log('All chess rule tests passed.');
