@@ -1,0 +1,30 @@
+name: Assemble files from parts
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'parts/**'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    if: ${{ github.actor != 'github-actions[bot]' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble part files
+        run: |
+          set -e
+          if [ ! -d parts ]; then echo "no parts"; exit 0; fi
+          for name in book.js chess.js index.html test.js; do
+            if ls parts/$name.?* >/dev/null 2>&1; then
+              cat parts/$name.?* | base64 -d | gunzip > $name
+            fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -r -q parts
+          git add book.js chess.js index.html test.js
+          git commit -m "Assemble files from parts and remove the parts"
+          git push
+          node test.js
