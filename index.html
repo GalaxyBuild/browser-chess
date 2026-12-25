@@ -479,6 +479,10 @@ body {
     color: #a5d6a7;
 }
 
+.label-book {
+    color: #90caf9;
+}
+
 .label-inaccuracy {
     color: #ffd54f;
 }
@@ -608,8 +612,15 @@ let note = '';                // short message, such as "Draw offer declined."
 let gameMoves = [];           // move objects played in this game, for the analysis
 let viewState = null;         // position shown while reviewing the analysis, or null
 let viewPly = -1;             // number of moves shown in the review
-let lastEval = { key: null, white: 0 };
 let showEval = true;
+let evalKey = null;           // position key of the current evaluation job
+let evalToken = 0;            // guards against a stale evaluation step
+let evalTimer = null;
+let evalRunning = false;
+let evalDone = false;
+let evalStage = 0;            // next search stage for the eval bar
+let evalShownScore = 0;       // centipawns from White's point of view
+let evalShownDepth = 0;       // depth of the search shown on the bar
 
 const ratingSelect = document.getElementById('ratingSelect');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
@@ -698,7 +709,7 @@ function render() {
             }
 
             square.addEventListener('click', () => onSquareClick(r, c));
-            const gameOver = extraResult !== null || shownStatus === 'checkmate' || shownStatus === 'stalemate';
+            const gameOver = extraResult !== null || isOverStatus(shownStatus);
             if (!viewState && piece && piece.color === shown.turn && !gameOver && !pendingPromotion && !thinking) {
                 square.draggable = true;
                 square.addEventListener('dragstart', e => onDragStart(e, r, c));
@@ -732,6 +743,10 @@ function renderStatus(status) {
         messageEl.textContent = `Checkmate! ${colorName(opposite(state.turn))} wins.`;
     } else if (status === 'stalemate') {
         messageEl.textContent = 'Stalemate. The game is a draw.';
+    } else if (status === 'fifty-move') {
+        messageEl.textContent = 'Draw by the fifty-move rule.';
+    } else if (status === 'threefold') {
+        messageEl.textContent = 'Draw by threefold repetition.';
     } else if (status === 'check') {
         messageEl.textContent = `${colorName(state.turn)} is in check.`;
     } else {
@@ -760,7 +775,7 @@ function renderCaptured() {
 function onSquareClick(r, c) {
     if (pendingPromotion || thinking || viewState || extraResult) return;
     const status = getStatus(state);
-    if (status === 'checkmate' || status === 'stalemate') return;
+    if (isOverStatus(status)) return;
 
     const piece = state.board[r][c];
 
@@ -816,7 +831,7 @@ function onDragStart(e, r, c) {
         return;
     }
     const status = getStatus(state);
-    if (status === 'checkmate' || status === 'stalemate') {
+    if (isOverStatus(status)) {
         e.preventDefault();
         return;
     }
@@ -932,7 +947,12 @@ function startNewGame() {
     gameMoves = [];
     viewState = null;
     viewPly = -1;
-    lastEval = { key: null, white: 0 };
+    pauseEval();
+    evalKey = null;
+    evalDone = false;
+    evalStage = 0;
+    evalShownScore = 0;
+    evalShownDepth = 0;
     analysisRows = [];
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
@@ -945,7 +965,7 @@ function startNewGame() {
 function maybeComputerMove() {
     if (mode !== 'pvc' || thinking || state.turn !== 'b' || extraResult || viewState) return;
     const status = getStatus(state);
-    if (status === 'checkmate' || status === 'stalemate') return;
+    if (isOverStatus(status)) return;
     thinking = true;
     render();
     const token = ++computerToken;
@@ -992,10 +1012,14 @@ ratingSelect.addEventListener('change', () => {
 
 // ---- Game actions: resign, draw offer, analysis, eval bar ----
 
+// True for statuses that end the game: checkmate, stalemate or a draw rule.
+function isOverStatus(status) {
+    return status === 'checkmate' || status === 'stalemate' || status === 'fifty-move' || status === 'threefold';
+}
+
 function isGameOver() {
     if (extraResult) return true;
-    const status = getStatus(state);
-    return status === 'checkmate' || status === 'stalemate';
+    return isOverStatus(getStatus(state));
 }
 
 function formatEval(cp) {
@@ -1013,20 +1037,102 @@ function updateButtons() {
     evalToggleBtn.textContent = 'Eval bar: ' + (showEval ? 'On' : 'Off');
 }
 
-// The bar shows White's share from the bottom. White is always at the bottom of the bar.
-function updateEvalBar() {
-    evalBarEl.hidden = !showEval;
-    if (!showEval) return;
-    const shown = viewState || state;
-    const key = hashState(shown) + ':' + shown.turn;
-    if (lastEval.key !== key) {
-        lastEval = { key, white: evaluatePosition(shown, { depth: 2, time: 300 }) };
-    }
-    const cp = lastEval.white;
+// Search stages for the eval bar. Each stage looks one move deeper. The bar moves only
+// when the search reaches a new depth, so a good move keeps the bar almost still.
+const EVAL_STAGES = [
+    { depth: 1, time: 30 },
+    { depth: 2, time: 70 },
+    { depth: 3, time: 140 },
+    { depth: 4, time: 220 },
+    { depth: 5, time: 300 },
+    { depth: 6, time: 350 }
+];
+
+// Draw the bar: White's share from the bottom. White is always at the bottom of the bar.
+function paintEvalBar(cp) {
     const whitePct = Math.max(3, Math.min(97, 100 / (1 + Math.exp(-cp / 400))));
     evalFillEl.style.height = whitePct.toFixed(1) + '%';
     evalTextEl.textContent = formatEval(cp);
     evalTextEl.className = 'eval-text' + (whitePct > 50 ? ' on-white' : '');
+    evalBarEl.dataset.depth = String(evalShownDepth);
+}
+
+function pauseEval() {
+    evalRunning = false;
+    evalToken++;
+    if (evalTimer) {
+        clearTimeout(evalTimer);
+        evalTimer = null;
+    }
+}
+
+// Look at the position in steps. Each step runs in its own timer, so the page stays
+// usable, and the search goes deeper while the player thinks about the move.
+function startEval(shown) {
+    const token = ++evalToken;
+    evalRunning = true;
+    const moves = legalMoves(shown);
+    if (moves.length === 0) {
+        evalShownScore = getStatus(shown) === 'checkmate' ? (shown.turn === 'w' ? -MATE_SCORE : MATE_SCORE) : 0;
+        evalShownDepth = 1;
+        evalRunning = false;
+        evalDone = true;
+        paintEvalBar(evalShownScore);
+        return;
+    }
+    function step() {
+        evalTimer = null;
+        if (token !== evalToken) return;
+        const stage = EVAL_STAGES[evalStage];
+        if (!stage) {
+            evalRunning = false;
+            evalDone = true;
+            return;
+        }
+        const result = searchBestMove(shown, stage, moves);
+        if (token !== evalToken) return;
+        const white = shown.turn === 'w' ? result.score : -result.score;
+        if (result.depth > evalShownDepth) {
+            evalShownDepth = result.depth;
+            evalShownScore = white;
+            paintEvalBar(white);
+        }
+        const mateFound = Math.abs(white) > MATE_SCORE / 2;
+        if (result.depth < stage.depth || mateFound || evalStage === EVAL_STAGES.length - 1) {
+            evalRunning = false;
+            evalDone = true;
+            return;
+        }
+        evalStage++;
+        evalTimer = setTimeout(step, 25);
+    }
+    step();
+}
+
+// Keep the bar up to date. When the position changes, a new search starts at depth 1
+// and goes deeper over time. The search pauses while the computer is thinking.
+function updateEvalBar() {
+    evalBarEl.hidden = !showEval;
+    if (!showEval) {
+        pauseEval();
+        evalKey = null;
+        return;
+    }
+    const shown = viewState || state;
+    const key = hashState(shown) + ':' + shown.turn;
+    if (key !== evalKey) {
+        pauseEval();
+        evalKey = key;
+        evalDone = false;
+        evalStage = 0;
+        evalShownDepth = 0;
+    }
+    if (thinking) {
+        pauseEval();
+    } else if (!evalDone && !evalRunning) {
+        startEval(shown);
+    }
+    evalBarEl.dataset.depth = String(evalShownDepth);
 }
 
 resignBtn.addEventListener('click', () => {
@@ -1105,8 +1211,8 @@ analyzeBtn.addEventListener('click', () => {
 function renderAnalysis() {
     analysisListEl.innerHTML = '';
     const counts = {
-        w: { blunder: 0, mistake: 0, inaccuracy: 0 },
-        b: { blunder: 0, mistake: 0, inaccuracy: 0 }
+        w: { blunder: 0, mistake: 0, inaccuracy: 0, book: 0 },
+        b: { blunder: 0, mistake: 0, inaccuracy: 0, book: 0 }
     };
     analysisRows.forEach((row, index) => {
         const mover = index % 2 === 0 ? 'w' : 'b';
@@ -1138,7 +1244,8 @@ function renderAnalysis() {
         const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
         return `${colorName(side)}: ${plural(c.blunder, 'blunder', 'blunders')}, ` +
             `${plural(c.mistake, 'mistake', 'mistakes')}, ` +
-            `${plural(c.inaccuracy, 'inaccuracy', 'inaccuracies')}`;
+            `${plural(c.inaccuracy, 'inaccuracy', 'inaccuracies')}, ` +
+            `${plural(c.book, 'book move', 'book moves')}`;
     };
     analysisSummaryEl.textContent = part('w') + '. ' + part('b') + '. Click a move to see that position.';
 }
