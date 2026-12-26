@@ -966,12 +966,14 @@ function onPiecePointerDown(e, r, c) {
     document.body.appendChild(ghost);
     span.classList.add('drag-source');
     document.body.classList.add('piece-dragging');
-    dragging = { r, c, pointerId: e.pointerId, ghost, grabX: e.clientX - rect.left, grabY: e.clientY - rect.top, wasSelected };
+    dragging = { r, c, pointerId: e.pointerId, ghost, grabX: e.clientX - rect.left, grabY: e.clientY - rect.top, wasSelected, startX: e.clientX, startY: e.clientY, moved: false };
     moveDragGhost(e.clientX, e.clientY);
 
     window.addEventListener('pointermove', onPointerDragMove);
     window.addEventListener('pointerup', onPointerDragEnd);
     window.addEventListener('pointercancel', onPointerDragEnd);
+    window.addEventListener('pointerdown', onPointerDownWhileDragging, true);
+    window.addEventListener('contextmenu', onDragContextMenu, true);
 }
 
 function moveDragGhost(x, y) {
@@ -983,36 +985,76 @@ function moveDragGhost(x, y) {
 function onPointerDragMove(e) {
     if (!dragging || e.pointerId !== dragging.pointerId) return;
     moveDragGhost(e.clientX, e.clientY);
+    if (Math.abs(e.clientX - dragging.startX) > 4 || Math.abs(e.clientY - dragging.startY) > 4) {
+        dragging.moved = true;
+    }
 }
 
-function onPointerDragEnd(e) {
-    if (!dragging || e.pointerId !== dragging.pointerId) return;
-    const { r, c, ghost, wasSelected } = dragging;
+// Stop the drag, remove the copy, and make the real piece visible again.
+function endDrag() {
+    if (!dragging) return;
+    const { ghost } = dragging;
     window.removeEventListener('pointermove', onPointerDragMove);
     window.removeEventListener('pointerup', onPointerDragEnd);
     window.removeEventListener('pointercancel', onPointerDragEnd);
+    window.removeEventListener('pointerdown', onPointerDownWhileDragging, true);
+    window.removeEventListener('contextmenu', onDragContextMenu, true);
     if (ghost) ghost.remove();
     document.body.classList.remove('piece-dragging');
     dragging = null;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);
+}
 
+// Cancel the drag: the piece goes back to its square, with no selection and no markers.
+function cancelDrag() {
+    if (!dragging) return;
+    endDrag();
+    selected = null;
+    legalForSelected = [];
+    render();
+}
+
+// A right click during a drag cancels the drag.
+function onPointerDownWhileDragging(e) {
+    if (e.button === 2) cancelDrag();
+}
+
+function onDragContextMenu(e) {
+    if (!dragging) return;
+    e.preventDefault();
+    cancelDrag();
+}
+
+function onPointerDragEnd(e) {
+    if (!dragging || e.pointerId !== dragging.pointerId) return;
+    if (e.type === 'pointerup' && e.button !== 0) {
+        cancelDrag();
+        return;
+    }
+    const { r, c, wasSelected, moved } = dragging;
     const pos = e.type === 'pointerup' ? eventSquare(e) : null;
-    if (pos && (pos.r !== r || pos.c !== c)) dragMoved = attemptMoveTo(pos.r, pos.c);
-    if (!dragMoved) {
-        // A drop on the same square is a click: keep the piece selected, or deselect it.
-        if (pos && pos.r === r && pos.c === c) {
-            if (wasSelected) {
-                selected = null;
-                legalForSelected = [];
-            }
-        } else {
+    endDrag();
+
+    if (e.type === 'pointerup' && moved && pos && (pos.r !== r || pos.c !== c)) {
+        dragMoved = attemptMoveTo(pos.r, pos.c);
+    }
+    if (dragMoved) {
+        dragMoved = false;
+        return;
+    }
+    if (e.type === 'pointerup' && !moved && pos && pos.r === r && pos.c === c) {
+        // A click on the piece selects it, and a second click deselects it.
+        if (wasSelected) {
             selected = null;
             legalForSelected = [];
         }
-        render();
+    } else {
+        // Cancel: a bad square, the start square, or an interrupted drag.
+        selected = null;
+        legalForSelected = [];
     }
-    dragMoved = false;
+    render();
 }
 
 boardEl.addEventListener('click', onBoardClick);
