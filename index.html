@@ -252,6 +252,22 @@ body {
 .piece.movable {
     pointer-events: auto;
     cursor: grab;
+    touch-action: none;
+}
+
+.piece.drag-source {
+    opacity: 0;
+}
+
+.piece.drag-ghost {
+    position: fixed;
+    z-index: 20;
+    pointer-events: none;
+}
+
+body.piece-dragging,
+body.piece-dragging * {
+    cursor: grabbing !important;
 }
 
 .piece.white {
@@ -762,9 +778,7 @@ function render() {
             span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
             if (!viewState && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
                 span.classList.add('movable');
-                span.draggable = true;
-                span.addEventListener('dragstart', e => onDragStart(e, r, c));
-                span.addEventListener('dragend', onDragEnd);
+                span.addEventListener('pointerdown', e => onPiecePointerDown(e, r, c));
             }
             pieceLayer.appendChild(span);
         }
@@ -899,8 +913,9 @@ function squareElement(r, c) {
     return boardEl.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
 }
 
-// Drag and drop. Only the piece element is draggable, so the drag image is the piece alone.
-let dragging = null;   // { r, c } or null
+// Drag and drop. A copy of the piece follows the pointer, so the dragged piece
+// looks exactly like a normal piece and sits under the pointer.
+let dragging = null;   // drag state or null
 let dragMoved = false; // true when the drop made a move or opened the promotion picker
 let suppressClick = false; // true right after a drag, to skip the click that follows
 
@@ -923,55 +938,84 @@ function onBoardClick(e) {
     if (pos) onSquareClick(pos.r, pos.c);
 }
 
-function onDragStart(e, r, c) {
-    if (pendingPromotion || thinking || viewState || extraResult) {
-        e.preventDefault();
-        return;
-    }
+function onPiecePointerDown(e, r, c) {
+    if (dragging || e.button !== 0) return;
+    if (pendingPromotion || thinking || viewState || extraResult) return;
     const status = getStatus(state);
-    if (isOverStatus(status)) {
-        e.preventDefault();
-        return;
-    }
-    dragging = { r, c };
+    if (isOverStatus(status)) return;
+    e.preventDefault();
+
+    const wasSelected = !!(selected && selected.r === r && selected.c === c);
     dragMoved = false;
     selected = { r, c };
     legalForSelected = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
 
-    // Show the hints by hand. A full render would replace the dragged piece and stop the drag.
+    // Show the hints by hand. A full render would replace the piece under the pointer.
     const source = squareElement(r, c);
     if (source) source.classList.add('selected');
     renderMarkers();
 
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', `${r},${c}`);
+    // The copy follows the pointer and keeps the grab offset of the real piece.
+    const span = e.currentTarget;
+    const rect = span.getBoundingClientRect();
+    const ghost = span.cloneNode(true);
+    ghost.classList.remove('movable');
+    ghost.classList.add('drag-ghost');
+    ghost.style.width = rect.width + 'px';
+    ghost.style.height = rect.height + 'px';
+    document.body.appendChild(ghost);
+    span.classList.add('drag-source');
+    document.body.classList.add('piece-dragging');
+    dragging = { r, c, pointerId: e.pointerId, ghost, grabX: e.clientX - rect.left, grabY: e.clientY - rect.top, wasSelected };
+    moveDragGhost(e.clientX, e.clientY);
+
+    window.addEventListener('pointermove', onPointerDragMove);
+    window.addEventListener('pointerup', onPointerDragEnd);
+    window.addEventListener('pointercancel', onPointerDragEnd);
 }
 
-function onDragEnd() {
+function moveDragGhost(x, y) {
+    if (!dragging || !dragging.ghost) return;
+    dragging.ghost.style.left = (x - dragging.grabX) + 'px';
+    dragging.ghost.style.top = (y - dragging.grabY) + 'px';
+}
+
+function onPointerDragMove(e) {
+    if (!dragging || e.pointerId !== dragging.pointerId) return;
+    moveDragGhost(e.clientX, e.clientY);
+}
+
+function onPointerDragEnd(e) {
+    if (!dragging || e.pointerId !== dragging.pointerId) return;
+    const { r, c, ghost, wasSelected } = dragging;
+    window.removeEventListener('pointermove', onPointerDragMove);
+    window.removeEventListener('pointerup', onPointerDragEnd);
+    window.removeEventListener('pointercancel', onPointerDragEnd);
+    if (ghost) ghost.remove();
+    document.body.classList.remove('piece-dragging');
     dragging = null;
     suppressClick = true;
     setTimeout(() => { suppressClick = false; }, 0);
+
+    const pos = e.type === 'pointerup' ? eventSquare(e) : null;
+    if (pos && (pos.r !== r || pos.c !== c)) dragMoved = attemptMoveTo(pos.r, pos.c);
     if (!dragMoved) {
-        selected = null;
-        legalForSelected = [];
+        // A drop on the same square is a click: keep the piece selected, or deselect it.
+        if (pos && pos.r === r && pos.c === c) {
+            if (wasSelected) {
+                selected = null;
+                legalForSelected = [];
+            }
+        } else {
+            selected = null;
+            legalForSelected = [];
+        }
         render();
     }
     dragMoved = false;
 }
 
 boardEl.addEventListener('click', onBoardClick);
-
-boardEl.addEventListener('dragover', e => {
-    if (dragging) e.preventDefault();
-});
-
-boardEl.addEventListener('drop', e => {
-    if (!dragging) return;
-    e.preventDefault();
-    const pos = eventSquare(e);
-    if (!pos) return;
-    dragMoved = attemptMoveTo(pos.r, pos.c);
-});
 
 // Show a small menu over the promotion square. The player picks a piece.
 function showPromotionDialog() {
