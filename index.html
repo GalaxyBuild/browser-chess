@@ -152,9 +152,7 @@ body {
 }
 
 .board {
-    display: grid;
-    grid-template-columns: repeat(8, 1fr);
-    grid-template-rows: repeat(8, 1fr);
+    position: relative;
     flex: 1 1 auto;
     min-width: 0;
     aspect-ratio: 1 / 1;
@@ -162,16 +160,20 @@ body {
     border-radius: 6px;
     overflow: hidden;
     user-select: none;
+    cursor: pointer;
+}
+
+/* The board has three layers: squares and coordinates, move markers, and pieces. */
+.board-squares {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
 }
 
 .square {
     position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: clamp(28px, 7vw, 60px);
-    line-height: 1;
-    cursor: pointer;
     min-width: 0;
     min-height: 0;
     overflow: hidden;
@@ -183,10 +185,6 @@ body {
 
 .square.dark {
     background: var(--dark-square);
-}
-
-.square[draggable="true"] {
-    cursor: grab;
 }
 
 .square.last-move {
@@ -219,10 +217,41 @@ body {
     left: 4px;
 }
 
-.piece {
-    position: relative;
-    z-index: 1;
+.board-markers {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
     pointer-events: none;
+}
+
+.board-pieces {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+}
+
+.mark {
+    position: absolute;
+    width: 12.5%;
+    height: 12.5%;
+}
+
+.piece {
+    position: absolute;
+    width: 12.5%;
+    height: 12.5%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: clamp(28px, 7vw, 60px);
+    line-height: 1;
+    pointer-events: none;
+}
+
+.piece.movable {
+    pointer-events: auto;
+    cursor: grab;
 }
 
 .piece.white {
@@ -271,7 +300,7 @@ body {
 }
 
 /* Move markers */
-.square .dot {
+.mark .dot {
     position: absolute;
     width: 28%;
     height: 28%;
@@ -280,7 +309,7 @@ body {
     pointer-events: none;
 }
 
-.square .ring {
+.mark .ring {
     position: absolute;
     inset: 6%;
     border: 5px solid rgba(30, 30, 30, 0.35);
@@ -649,6 +678,13 @@ function colorName(color) {
     return color === 'w' ? 'White' : 'Black';
 }
 
+let markerLayerEl = null;
+
+// Where a square sits on the screen, as a view row and view column (0 to 7).
+function viewPos(r, c, flipped) {
+    return { vr: flipped ? 7 - r : r, vc: flipped ? 7 - c : c };
+}
+
 function render() {
     boardEl.innerHTML = '';
     const shown = viewState || state;
@@ -662,6 +698,14 @@ function render() {
     // In Player vs Computer, the player (White) stays at the bottom.
     const flipped = mode === 'pvp' && shown.turn === 'b';
 
+    const squareLayer = document.createElement('div');
+    squareLayer.className = 'board-squares';
+    const markerLayer = document.createElement('div');
+    markerLayer.className = 'board-markers';
+    const pieceLayer = document.createElement('div');
+    pieceLayer.className = 'board-pieces';
+
+    // Layer 1: the 64 squares and the coordinates. They never move.
     for (let vr = 0; vr < 8; vr++) {
         for (let vc = 0; vc < 8; vc++) {
             const r = flipped ? 7 - vr : vr;
@@ -682,25 +726,6 @@ function render() {
                 square.classList.add('check');
             }
 
-            const piece = shown.board[r][c];
-            if (piece) {
-                const span = document.createElement('span');
-                span.className = 'piece ' + (piece.color === 'w' ? 'white' : 'black');
-                span.textContent = PIECE_GLYPHS[piece.color][piece.type];
-                span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
-                square.appendChild(span);
-            }
-
-            // Legal target markers for the selected piece.
-            if (!viewState && !over && selected) {
-                const target = legalForSelected.find(m => m.to.r === r && m.to.c === c);
-                if (target) {
-                    const marker = document.createElement('span');
-                    marker.className = (piece || target.enPassant) ? 'ring' : 'dot';
-                    square.appendChild(marker);
-                }
-            }
-
             // Coordinates, based on where the square sits on the screen.
             if (vc === 0) {
                 const rank = document.createElement('span');
@@ -715,21 +740,68 @@ function render() {
                 square.appendChild(file);
             }
 
-            square.addEventListener('click', () => onSquareClick(r, c));
-            if (!viewState && piece && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
-                square.draggable = true;
-                square.addEventListener('dragstart', e => onDragStart(e, r, c));
-                square.addEventListener('dragend', onDragEnd);
-            }
-            boardEl.appendChild(square);
+            squareLayer.appendChild(square);
         }
     }
+
+    // Layer 3: the pieces. Each piece is its own element on top of the squares,
+    // so a drag shows only the piece, not the square or the coordinates.
+    for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+            const r = flipped ? 7 - vr : vr;
+            const c = flipped ? 7 - vc : vc;
+            const piece = shown.board[r][c];
+            if (!piece) continue;
+            const span = document.createElement('span');
+            span.className = 'piece ' + (piece.color === 'w' ? 'white' : 'black');
+            span.style.left = (vc * 12.5) + '%';
+            span.style.top = (vr * 12.5) + '%';
+            span.dataset.r = r;
+            span.dataset.c = c;
+            span.textContent = PIECE_GLYPHS[piece.color][piece.type];
+            span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
+            if (!viewState && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
+                span.classList.add('movable');
+                span.draggable = true;
+                span.addEventListener('dragstart', e => onDragStart(e, r, c));
+                span.addEventListener('dragend', onDragEnd);
+            }
+            pieceLayer.appendChild(span);
+        }
+    }
+
+    boardEl.appendChild(squareLayer);
+    boardEl.appendChild(markerLayer);
+    boardEl.appendChild(pieceLayer);
+    markerLayerEl = markerLayer;
+
+    // Layer 2: legal target markers for the selected piece.
+    renderMarkers(flipped);
 
     renderStatus(status);
     renderMoves();
     renderCaptured();
     updateEvalBar();
     updateButtons();
+}
+
+// Draw the move markers for the selected piece on the marker layer.
+function renderMarkers(flipped) {
+    if (!markerLayerEl) return;
+    markerLayerEl.innerHTML = '';
+    if (viewState || isGameOver() || !selected) return;
+    if (flipped === undefined) flipped = mode === 'pvp' && state.turn === 'b';
+    for (const m of legalForSelected) {
+        const pos = viewPos(m.to.r, m.to.c, flipped);
+        const mark = document.createElement('div');
+        mark.className = 'mark';
+        mark.style.left = (pos.vc * 12.5) + '%';
+        mark.style.top = (pos.vr * 12.5) + '%';
+        const inner = document.createElement('span');
+        inner.className = (state.board[m.to.r][m.to.c] || m.enPassant) ? 'ring' : 'dot';
+        mark.appendChild(inner);
+        markerLayerEl.appendChild(mark);
+    }
 }
 
 function pieceTypeName(type) {
@@ -827,9 +899,29 @@ function squareElement(r, c) {
     return boardEl.querySelector(`.square[data-r="${r}"][data-c="${c}"]`);
 }
 
-// Drag and drop. The drag starts on a square with a piece of the side to move.
+// Drag and drop. Only the piece element is draggable, so the drag image is the piece alone.
 let dragging = null;   // { r, c } or null
 let dragMoved = false; // true when the drop made a move or opened the promotion picker
+let suppressClick = false; // true right after a drag, to skip the click that follows
+
+// Find the board square under the pointer. Uses the piece layer, which covers the 8x8 area.
+function eventSquare(e) {
+    const layer = boardEl.querySelector('.board-pieces');
+    if (!layer) return null;
+    const rect = layer.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) return null;
+    const vc = Math.min(7, Math.floor((e.clientX - rect.left) / rect.width * 8));
+    const vr = Math.min(7, Math.floor((e.clientY - rect.top) / rect.height * 8));
+    const flipped = mode === 'pvp' && state.turn === 'b';
+    return { r: flipped ? 7 - vr : vr, c: flipped ? 7 - vc : vc };
+}
+
+function onBoardClick(e) {
+    if (suppressClick) return;
+    const pos = eventSquare(e);
+    if (pos) onSquareClick(pos.r, pos.c);
+}
 
 function onDragStart(e, r, c) {
     if (pendingPromotion || thinking || viewState || extraResult) {
@@ -846,16 +938,10 @@ function onDragStart(e, r, c) {
     selected = { r, c };
     legalForSelected = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
 
-    // Show the hints by hand. A full render would replace the dragged square and stop the drag.
+    // Show the hints by hand. A full render would replace the dragged piece and stop the drag.
     const source = squareElement(r, c);
     if (source) source.classList.add('selected');
-    for (const m of legalForSelected) {
-        const targetEl = squareElement(m.to.r, m.to.c);
-        if (!targetEl) continue;
-        const marker = document.createElement('span');
-        marker.className = (state.board[m.to.r][m.to.c] || m.enPassant) ? 'ring' : 'dot';
-        targetEl.appendChild(marker);
-    }
+    renderMarkers();
 
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', `${r},${c}`);
@@ -863,6 +949,8 @@ function onDragStart(e, r, c) {
 
 function onDragEnd() {
     dragging = null;
+    suppressClick = true;
+    setTimeout(() => { suppressClick = false; }, 0);
     if (!dragMoved) {
         selected = null;
         legalForSelected = [];
@@ -871,6 +959,8 @@ function onDragEnd() {
     dragMoved = false;
 }
 
+boardEl.addEventListener('click', onBoardClick);
+
 boardEl.addEventListener('dragover', e => {
     if (dragging) e.preventDefault();
 });
@@ -878,9 +968,9 @@ boardEl.addEventListener('dragover', e => {
 boardEl.addEventListener('drop', e => {
     if (!dragging) return;
     e.preventDefault();
-    const square = e.target.closest('.square');
-    if (!square) return;
-    dragMoved = attemptMoveTo(Number(square.dataset.r), Number(square.dataset.c));
+    const pos = eventSquare(e);
+    if (!pos) return;
+    dragMoved = attemptMoveTo(pos.r, pos.c);
 });
 
 // Show a small menu over the promotion square. The player picks a piece.
