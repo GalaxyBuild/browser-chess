@@ -13,23 +13,33 @@ jobs:
       - uses: actions/checkout@v4
       - name: Assemble
         run: |
-          set +e
-          exec > /tmp/build.log 2>&1
+          set -e
+          exec > >(tee /tmp/build.log) 2>&1
           set -x
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          if [ ! -f parts/DONE ]; then echo "no DONE"; exit 0; fi
-          for name in index.html README.md; do cat parts/$name.?* | base64 -d | gunzip > $name || exit 11; done
+          onfail() {
+            st=$?
+            echo "FAILED status $st"
+            tail -n 60 /tmp/build.log > build-error.txt
+            git add -f build-error.txt
+            git commit -m 'Log assemble error' || true
+            git push || true
+            exit $st
+          }
+          trap onfail ERR
+          if [ ! -f parts/DONE ]; then echo "no DONE"; trap - ERR; exit 0; fi
+          for name in index.html README.md; do cat parts/$name.?* | base64 -d | gunzip > $name; done
           git rm -r -q parts
           rm -f stockfish-nnue-16-single.js stockfish-nnue-16-single.wasm STOCKFISH-LICENSE.txt
-          curl -fsSL -o stockfish-nnue-16-single.js https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js || exit 12
-          curl -fsSL -o stockfish-nnue-16-single.wasm https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.wasm || exit 13
-          curl -fsSL -o STOCKFISH-LICENSE.txt https://cdn.jsdelivr.net/npm/stockfish@16.0.0/license.txt || exit 14
-          echo "e2958bb89fc6ee0faedde87284bbb7e14da2ab224f06ca1bd82e62eaca87d00b  stockfish-nnue-16-single.js" | sha256sum -c - || exit 15
-          echo "a7acf7f20cb81d755b39b3dd42a4bdfd6e8c8d3d203d9fbdc525e40e1f68df08  stockfish-nnue-16-single.wasm" | sha256sum -c - || exit 16
-          echo "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  STOCKFISH-LICENSE.txt" | sha256sum -c - || exit 17
-          git add index.html README.md stockfish-nnue-16-single.js stockfish-nnue-16-single.wasm STOCKFISH-LICENSE.txt || exit 18
-          git commit -m 'Use Stockfish for the eval bar' || exit 19
-          git push || exit 20
-          node test.js || exit 21
-          exit 0
+          curl -fsSL -o stockfish-nnue-16-single.js https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js
+          curl -fsSL -o stockfish-nnue-16-single.wasm https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.wasm
+          curl -fsSL -o STOCKFISH-LICENSE.txt https://cdn.jsdelivr.net/npm/stockfish@16.0.0/license.txt
+          echo "e2958bb89fc6ee0faedde87284bbb7e14da2ab224f06ca1bd82e62eaca87d00b  stockfish-nnue-16-single.js" | sha256sum -c -
+          echo "a7acf7f20cb81d755b39b3dd42a4bdfd6e8c8d3d203d9fbdc525e40e1f68df08  stockfish-nnue-16-single.wasm" | sha256sum -c -
+          echo "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903  STOCKFISH-LICENSE.txt" | sha256sum -c -
+          git add index.html README.md stockfish-nnue-16-single.js stockfish-nnue-16-single.wasm STOCKFISH-LICENSE.txt
+          git commit -m 'Use Stockfish for the eval bar'
+          trap - ERR
+          git push
+          node test.js
