@@ -1318,8 +1318,152 @@ function exportPGN() {
 
 exportBtn.addEventListener('click', exportPGN);
 
-// Search stages for the eval bar. Each stage looks one move deeper. The bar moves only
-// when the search reaches a new depth, so a good move keeps the bar almost still.
+// ---- Evaluation bar ----
+// The bar uses Stockfish (stockfish-nnue-16-single.js) in a web worker when the page can
+// start one. When the page is opened as a local file, the browser blocks the worker, so
+// the bar falls back to the built-in search below.
+
+// FEN text for a position, as Stockfish expects: pieces, side to move, castling, en passant, clocks.
+function toFEN(s) {
+    let placement = '';
+    for (let r = 0; r < 8; r++) {
+        let empty = 0;
+        for (let c = 0; c < 8; c++) {
+            const p = s.board[r][c];
+            if (!p) { empty++; continue; }
+            if (empty) { placement += empty; empty = 0; }
+            placement += p.color === 'w' ? p.type.toUpperCase() : p.type;
+        }
+        if (empty) placement += empty;
+        if (r < 7) placement += '/';
+    }
+    const cs = s.castling;
+    const castling = ((cs.wk ? 'K' : '') + (cs.wq ? 'Q' : '') + (cs.bk ? 'k' : '') + (cs.bq ? 'q' : '')) || '-';
+    const ep = s.enPassant ? FILES[s.enPassant.c] + (8 - s.enPassant.r) : '-';
+    return placement + ' ' + s.turn + ' ' + castling + ' ' + ep + ' ' + (s.halfmove || 0) + ' ' + (s.fullmove || 1);
+}
+
+// Stockfish worker state.
+let stockfish = null;   // Worker, or null
+let sfStarted = false;  // true once the worker is created or has failed
+let sfFailed = false;   // true when the worker cannot run (for example, a local file page)
+let sfReady = false;    // true after the engine answers "readyok"
+let sfTurn = 'w';       // side to move in the running search
+let sfSearching = false;
+let sfPending = null;   // { fen, turn } for the next search
+
+const SF_DEPTH = 22;    // the bar keeps searching up to this depth
+
+function startStockfish() {
+    if (sfStarted) return !sfFailed;
+    sfStarted = true;
+    let worker;
+    try {
+        worker = new Worker('stockfish-nnue-16-single.js');
+    } catch (err) {
+        sfFailed = true;
+        return false;
+    }
+    stockfish = worker;
+    worker.onmessage = e => onStockfishLine(String(e.data));
+    worker.onerror = () => {
+        // The engine did not load. Use the built-in search for the bar.
+        sfFailed = true;
+        sfReady = false;
+        sfSearching = false;
+        sfPending = null;
+        stockfish = null;
+        try { worker.terminate(); } catch (err) {}
+        evalRunning = false;
+        evalDone = false;
+        if (showEval && !thinking) startEval(viewState || state);
+    };
+    worker.postMessage('uci');
+    return true;
+}
+
+function onStockfishLine(line) {
+    if (!stockfish) return;
+    if (line === 'uciok') {
+        stockfish.postMessage('setoption name Hash value 32');
+        stockfish.postMessage('isready');
+        return;
+    }
+    if (line === 'readyok') {
+        sfReady = true;
+        const want = sfPending;
+        sfPending = null;
+        if (want) sendStockfishSearch(want.fen, want.turn);
+        return;
+    }
+    if (line.startsWith('bestmove')) {
+        if (!sfSearching) return;
+        sfSearching = false;
+        if (sfPending) {
+            // A new position waited for this search to stop. Start it now.
+            const want = sfPending;
+            sfPending = null;
+            sendStockfishSearch(want.fen, want.turn);
+        } else {
+            evalRunning = false;
+            evalDone = true;
+        }
+        return;
+    }
+    if (!line.startsWith('info ') || !sfSearching) return;
+    if (line.indexOf(' lowerbound') >= 0 || line.indexOf(' upperbound') >= 0) return;
+    const depthMatch = line.match(/ depth (\d+)/);
+    const scoreMatch = line.match(/ score (cp|mate) (-?\d+)/);
+    if (!depthMatch || !scoreMatch) return;
+    const depth = +depthMatch[1];
+    if (depth <= evalShownDepth) return;
+    const value = +scoreMatch[2];
+    let white;
+    if (scoreMatch[1] === 'mate') {
+        const forSide = value > 0 ? MATE_SCORE - Math.abs(value) * 10 : -(MATE_SCORE - Math.abs(value) * 10);
+        white = sfTurn === 'w' ? forSide : -forSide;
+    } else {
+        white = sfTurn === 'w' ? value : -value;
+    }
+    evalShownDepth = depth;
+    evalShownScore = white;
+    paintEvalBar(white);
+    if (depth >= SF_DEPTH) stockfish.postMessage('stop');
+}
+
+function sendStockfishSearch(fen, turn) {
+    if (!stockfish || !sfReady) return;
+    sfSearching = true;
+    sfTurn = turn;
+    evalShownDepth = 0;
+    evalRunning = true;
+    evalDone = false;
+    stockfish.postMessage('position fen ' + fen);
+    stockfish.postMessage('go depth ' + SF_DEPTH);
+}
+
+// Ask the engine for the evaluation of a position. If a search is running, stop it first.
+function requestStockfish(shown) {
+    const req = { fen: toFEN(shown), turn: shown.turn };
+    if (!stockfish || !sfReady) {
+        sfPending = req;
+        return;
+    }
+    if (sfSearching) {
+        stockfish.postMessage('stop');
+        sfPending = req;
+        return;
+    }
+    sendStockfishSearch(req.fen, req.turn);
+}
+
+function stopStockfish() {
+    sfPending = null;
+    if (stockfish && sfReady && sfSearching) stockfish.postMessage('stop');
+}
+
+// Search stages for the built-in eval bar, used when Stockfish cannot run.
+// Each stage looks one move deeper. The bar moves only when the search reaches a new depth.
 const EVAL_STAGES = [
     { depth: 1, time: 30 },
     { depth: 2, time: 70 },
@@ -1390,19 +1534,23 @@ function startEval(shown) {
     step();
 }
 
-// Keep the bar up to date. When the position changes, a new search starts at depth 1
-// and goes deeper over time. The search pauses while the computer is thinking.
+// Keep the bar up to date. When the position changes, a new search starts right away,
+// and the bar moves as soon as the engine finds a deeper answer. The search pauses while
+// the computer is thinking.
 function updateEvalBar() {
     evalBarEl.hidden = !showEval;
     if (!showEval) {
         pauseEval();
+        stopStockfish();
         evalKey = null;
         return;
     }
     const shown = viewState || state;
     const key = hashState(shown) + ':' + shown.turn;
-    if (key !== evalKey) {
+    const changed = key !== evalKey;
+    if (changed) {
         pauseEval();
+        stopStockfish();
         evalKey = key;
         evalDone = false;
         evalStage = 0;
@@ -1410,8 +1558,30 @@ function updateEvalBar() {
     }
     if (thinking) {
         pauseEval();
-    } else if (!evalDone && !evalRunning) {
-        startEval(shown);
+        stopStockfish();
+        evalBarEl.dataset.depth = String(evalShownDepth);
+        return;
+    }
+    if (legalMoves(shown).length === 0) {
+        if (changed || !evalDone) {
+            pauseEval();
+            stopStockfish();
+            const cp = getStatus(shown) === 'checkmate' ? (shown.turn === 'w' ? -MATE_SCORE : MATE_SCORE) : 0;
+            evalShownScore = cp;
+            evalShownDepth = 1;
+            evalDone = true;
+            evalRunning = false;
+            paintEvalBar(cp);
+        }
+        evalBarEl.dataset.depth = String(evalShownDepth);
+        return;
+    }
+    if (changed || (!evalDone && !evalRunning)) {
+        if (stockfish || (!sfFailed && startStockfish())) {
+            requestStockfish(shown);
+        } else {
+            startEval(shown);
+        }
     }
     evalBarEl.dataset.depth = String(evalShownDepth);
 }

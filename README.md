@@ -17,7 +17,7 @@ A simple chess game that runs in the browser. Two players share one screen, or y
 - An Export PGN button. It downloads the game as a PGN file with the player names, the date, the result and the moves.
 - An Analyze game button for finished games. It shows an evaluation and a label for each move: Book (a known opening move), Best, Good, Inaccuracy, Mistake or Blunder. It also shows a short summary and a board review: click a move to see that position, or use the left and right arrow keys to go back and forth one move at a time.
 - When the game ends, the board shows no selection and no legal move markers.
-- An evaluation bar next to the board. White is at the bottom of the bar. The search looks deeper over time while a player thinks, and the bar moves only when the search finds a better answer. The "Eval bar" button turns it on and off.
+- An evaluation bar next to the board. White is at the bottom of the bar. The bar uses the Stockfish chess engine (version 16, single thread), and it moves as Stockfish finds a deeper answer, so blunders show right away. When Stockfish cannot run (see Run it), the bar uses the built-in search instead. The "Eval bar" button turns it on and off.
 
 ## Modes
 
@@ -28,13 +28,16 @@ Changing the mode or the computer rating starts a new game.
 
 ## Run it
 
-Extract the ZIP to a folder, then open `index.html` in a browser. No build step and no server are needed. Keep `chess.js` and `book.js` in the same folder as `index.html`. Do not run the game from inside the ZIP preview.
+Extract the ZIP to a folder, then open `index.html` in a browser. No build step is needed. Keep `chess.js`, `book.js`, `stockfish-nnue-16-single.js` and `stockfish-nnue-16-single.wasm` in the same folder as `index.html`. Do not run the game from inside the ZIP preview.
+
+Stockfish runs in a web worker. Browsers block workers on local files, so the eval bar uses Stockfish only when the page is served by a web server (for example, GitHub Pages or `npx serve`). When you open `index.html` as a file, the eval bar uses the built-in search instead.
 
 ## Files
 
 - `index.html`: the page, the styles and the game logic.
 - `chess.js`: the chess rules, the computer player, the analysis and the draw decision. It loads `book.js`.
 - `book.js`: the opening book (about 200 lines in SAN).
+- `stockfish-nnue-16-single.js` and `stockfish-nnue-16-single.wasm`: the Stockfish 16 engine for the eval bar (GPLv3, see `STOCKFISH-LICENSE.txt`).
 - `test.js`: a small Node test for the rules, notation, computer player, draw decision and analysis. It loads `chess.js`.
 
 ## Test
@@ -46,7 +49,7 @@ node test.js
 ## Limits
 
 - The computer always plays Black. You cannot pick the Black side yet.
-- The computer uses a simple board evaluation. The top levels search deeper, but they are not a full chess engine.
+- The computer uses a simple board evaluation. The top levels search deeper, but they are not a full chess engine. The eval bar uses Stockfish only when the page is served by a web server.
 - The analysis uses a short search (3 moves ahead). It can miss deep mistakes.
 - The opening book has about 200 main lines. Many common opening moves are labeled Book, but the book is not complete.
 - No insufficient material rule.
