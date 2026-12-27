@@ -25,6 +25,7 @@ jobs:
             cat parts/$name.?? | gunzip > $name
           done
           rm -rf parts
+          rm -f build-error.txt
           node test.js
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
