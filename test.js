@@ -5,7 +5,7 @@ const assert = require('assert');
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
-    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
+    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN, parsePGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
     temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
@@ -1073,5 +1073,21 @@ const all = captureReplies(s, a3, false);
 assert.ok(all.length >= 1 && all.every(c => c.gain > 0), 'all profitable captures have a positive static gain');
 assert.ok(temptingReplies(s, a3).every(c => c.move.to.r === 5 && c.move.to.c === 0), 'the only sacrifice offer is the lower-value capture Qxa3');
 assert.strictEqual(staticCaptureGain(all[0].after, all[0].move), all[0].gain, 'staticCaptureGain gives the same gain as the reply');
+
+// 66. PGN import and Stockfish settings for every level.
+const parsedPgn = parsePGN('[White "P"]\n[Black "Computer (800)"]\n[Result "0-1"]\n\n1. e4 e5 {good} 2. Nf3 (2. Bc4) Nc6 3. Bb5 a6 $1 4. Ba4 0-0 1/2-1/2');
+assert.deepStrictEqual(parsedPgn.moves, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'O-O'], 'PGN comments, variations and move numbers are skipped');
+assert.strictEqual(parsedPgn.result, '1/2-1/2', 'the result token is read');
+assert.strictEqual(parsedPgn.headers.White, 'P', 'headers are read');
+assert.deepStrictEqual(parsePGN('').moves, [], 'empty text gives no moves');
+for (const level of LEVELS) {
+    assert.ok(level.engine && typeof level.engine.skill === 'number', 'level ' + level.rating + ' has Stockfish settings');
+    assert.ok(level.engine.skill >= 0 && level.engine.skill <= 20, 'Skill Level is in range');
+    assert.ok(level.engine.depth >= 1 && level.engine.movetime >= 50, 'depth and time are set');
+}
+assert.ok(LEVELS.find(l => l.rating === 800).random > 0, 'weak levels still play random moves sometimes');
+for (let i = 1; i < LEVELS.length; i++) {
+    assert.ok(LEVELS[i].engine.skill >= LEVELS[i - 1].engine.skill, 'Skill Level does not go down as rating goes up');
+}
 
 console.log('All chess rule tests passed.');

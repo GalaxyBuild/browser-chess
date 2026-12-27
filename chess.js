@@ -556,14 +556,14 @@ function toSAN(state, move, legal) {
 // Strength levels. Lower ratings pick a random move more often and look less deep.
 // Levels from 2100 up search with a time limit (`time` in milliseconds) and look deeper.
 const LEVELS = [
-    { rating: 250, depth: 1, time: 100000, random: 0.85, noise: 0 },
-    { rating: 400, depth: 1, time: 100000, random: 0.65, noise: 25 },
-    { rating: 600, depth: 1, time: 100000, random: 0.45, noise: 40 },
-    { rating: 800, depth: 2, time: 100000, random: 0.25, noise: 50 },
-    { rating: 1000, depth: 2, time: 100000, random: 0.12, noise: 60 },
-    { rating: 1200, depth: 2, time: 100000, random: 0.05, noise: 70 },
-    { rating: 1500, depth: 3, time: 100000, random: 0.02, noise: 50 },
-    { rating: 1800, depth: 4, time: 100000, random: 0, noise: 25 },
+    { rating: 250, depth: 1, time: 100000, random: 0.85, noise: 0, engine: { skill: 0, depth: 1, movetime: 80 } },
+    { rating: 400, depth: 1, time: 100000, random: 0.65, noise: 25, engine: { skill: 0, depth: 1, movetime: 100 } },
+    { rating: 600, depth: 1, time: 100000, random: 0.45, noise: 40, engine: { skill: 0, depth: 2, movetime: 120 } },
+    { rating: 800, depth: 2, time: 100000, random: 0.25, noise: 50, engine: { skill: 0, depth: 2, movetime: 150 } },
+    { rating: 1000, depth: 2, time: 100000, random: 0.12, noise: 60, engine: { skill: 1, depth: 2, movetime: 200 } },
+    { rating: 1200, depth: 2, time: 100000, random: 0.05, noise: 70, engine: { skill: 2, depth: 3, movetime: 250 } },
+    { rating: 1500, depth: 3, time: 100000, random: 0.02, noise: 50, engine: { skill: 3, depth: 3, movetime: 300 } },
+    { rating: 1800, depth: 4, time: 100000, random: 0, noise: 25, engine: { skill: 4, depth: 4, movetime: 400 } },
     { rating: 2100, depth: 6, time: 400, random: 0, noise: 0, engine: { skill: 5, depth: 6, movetime: 500 } },
     { rating: 2400, depth: 8, time: 1100, random: 0, noise: 0, engine: { skill: 10, depth: 9, movetime: 1000 } },
     { rating: 2700, depth: 10, time: 2400, random: 0, noise: 0, engine: { skill: 15, depth: 12, movetime: 1800 } },
@@ -1457,6 +1457,43 @@ function toPGN(state, meta) {
     return headers.join('\n') + '\n\n' + lines.join('\n') + '\n';
 }
 
+// Read the moves from PGN text, for example an exported game or a game from
+// another site. Headers, comments, variations, move numbers and annotations are
+// skipped; 0-0 and 0-0-0 become O-O and O-O-O. The moves are not checked here:
+// the caller plays them with the rules. Returns { headers, moves, result }.
+function parsePGN(text) {
+    const headers = {};
+    let body = String(text || '').replace(/\r\n?/g, '\n');
+    body = body.replace(/^\s*\[([A-Za-z0-9_]+)\s+"((?:[^"\\]|\\.)*)"\s*\]\s*$/gm, (all, key, value) => {
+        headers[key] = value.replace(/\\(.)/g, '$1');
+        return '';
+    });
+    let prev;
+    // Comments in braces, including several in a row.
+    do { prev = body; body = body.replace(/\{[^}]*\}/g, ' '); } while (body !== prev);
+    // Comments to the end of the line.
+    body = body.replace(/;[^\n]*/g, ' ');
+    // Variations in brackets, including nested ones.
+    do { prev = body; body = body.replace(/\([^()]*\)/g, ' '); } while (body !== prev);
+    // Numeric annotations ($1) and move notes (!, ?).
+    body = body.replace(/\$\d+/g, ' ').replace(/[!?]+/g, '');
+    // Move numbers, also when they touch the move: "1.e4", "12...Nf6".
+    body = body.replace(/\d+\s*\.+\s*/g, ' ');
+    const tokens = body.split(/\s+/).filter(Boolean);
+    const moves = [];
+    let result = headers.Result || '*';
+    for (const raw of tokens) {
+        let token = raw;
+        if (/^0-0-0/.test(token)) token = 'O-O-O' + token.slice(5);
+        else if (/^0-0/.test(token)) token = 'O-O' + token.slice(3);
+        if (/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token)) { result = token; break; }
+        if (/^[0-9]+$/.test(token)) continue;
+        if (token === 'e.p.' || token === 'e.p' || token === '...') continue;
+        moves.push(token);
+    }
+    return { headers, moves, result };
+}
+
 // Game status for the side to move: 'playing', 'check', 'checkmate', 'stalemate',
 // 'fifty-move' (draw) or 'threefold' (draw by threefold repetition).
 function getStatus(state) {
@@ -1550,7 +1587,7 @@ if (typeof module !== 'undefined' && module.exports) {
         temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
-        OPENING_BOOK, isBookMove, openingNameFor, toPGN,
+        OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
         DRAW_OFFER_CP, computerThinkTime
     };
