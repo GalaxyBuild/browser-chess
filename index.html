@@ -1097,6 +1097,12 @@ function showPromotionDialog() {
         });
         dialog.appendChild(btn);
     }
+    // Click outside the dialog cancels the promotion.
+    overlay.addEventListener('click', (e) => {
+        if (e.target !== overlay) return;
+        pendingPromotion = null;
+        overlay.remove();
+    });
     document.body.appendChild(overlay);
 }
 
