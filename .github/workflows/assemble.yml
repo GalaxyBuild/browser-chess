@@ -1,0 +1,32 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.patch'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          git apply --whitespace=nowarn .push.patch
+      - name: Check hashes
+        run: |
+          set -e
+          test "$(git hash-object index.html)" = "0d7d82d2e4fb3872eb2a33135aca3aa529324e52"
+          test "$(git hash-object chess.js)" = "2fb8a27851ba56f4eea74a4b505e69cb17e2f43c"
+          test "$(git hash-object test.js)" = "e3852b13319993480e4dc9bb4715cb65556a0947"
+          test "$(git hash-object README.md)" = "6e26c3d9d01728a6c971b530b56f4615def53e43"
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "GalaxyBuild"
+          git config user.email "GalaxyBuild@users.noreply.github.com"
+          git add index.html chess.js test.js README.md
+          git rm -q .push.patch
+          git commit -m "Add Brilliant, Excellent, Miss and Tricky move labels to the analysis"
+          git push
