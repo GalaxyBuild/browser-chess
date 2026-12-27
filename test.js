@@ -731,6 +731,33 @@ s.board[5][3] = { type: 'b', color: 'w' }; // White bishop d3
 s.board[3][1] = { type: 'r', color: 'b' }; // Black rook b5
 s.board[2][0] = { type: 'p', color: 'b' }; // Black pawn a6 controls b5
 assert.strictEqual(sacrificeOffer(s, { from: { r: 5, c: 3 }, to: { r: 3, c: 1 } }), false, 'Bxb5 (bishop takes rook) is not a sacrifice');
+// A pawn that promotes by taking a rook is not a sacrifice when the new queen
+// can be taken: the mover still wins a rook for a pawn.
+s = emptyState('w');
+s.board[6][1] = { type: 'k', color: 'w' }; // white king b2
+s.board[0][7] = { type: 'k', color: 'b' }; // black king h8
+s.board[0][0] = { type: 'r', color: 'b' }; // rook a8
+s.board[0][6] = { type: 'r', color: 'b' }; // rook g8
+s.board[3][0] = { type: 'q', color: 'b' }; // queen a5
+s.board[6][0] = { type: 'b', color: 'b' }; // bishop a2
+s.board[1][0] = { type: 'p', color: 'b' }; // pawn a7
+s.board[1][1] = { type: 'p', color: 'b' }; // pawn b7
+s.board[1][5] = { type: 'p', color: 'b' }; // pawn f7
+s.board[5][1] = { type: 'p', color: 'b' }; // pawn b3
+s.board[6][2] = { type: 'p', color: 'w' }; // pawn c2
+s.board[4][3] = { type: 'p', color: 'w' }; // pawn d4
+s.board[5][5] = { type: 'p', color: 'w' }; // pawn f3
+s.board[6][6] = { type: 'p', color: 'w' }; // pawn g2
+s.board[1][7] = { type: 'p', color: 'w' }; // pawn h7
+s.board[6][4] = { type: 'n', color: 'w' }; // knight e2
+s.board[7][3] = { type: 'r', color: 'w' }; // rook d1
+s.board[7][6] = { type: 'r', color: 'w' }; // rook g1
+const hxg8q = { from: { r: 1, c: 7 }, to: { r: 0, c: 6 }, promotion: 'q' };
+assert.strictEqual(sacrificeOffer(s, hxg8q), false, 'hxg8=Q+ is not a sacrifice: the queen can be taken, but the mover wins a rook for a pawn');
+assert.strictEqual(temptingReplies(s, hxg8q).length, 0, 'no sacrifice offer after hxg8=Q+');
+// Brilliant is not given to a player who is already clearly winning (3 pawns).
+assert.strictEqual(moveLabel(0, true, false, { before: 300, after: 480, sacrifice: true }), 'Best', 'no Brilliant when already winning by 3 pawns');
+assert.strictEqual(moveLabel(0, true, false, { before: 299, after: 299, sacrifice: true }), 'Brilliant', 'Brilliant is possible just under +3 pawns');
 
 // 51. Opening names come from the longest matching line.
 assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');

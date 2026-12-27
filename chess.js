@@ -1073,6 +1073,19 @@ function cheapestRecapture(state, r, c) {
     return value;
 }
 
+// Material balance (centipawns) for `color`: the value of its pieces minus the
+// value of the other side's pieces. Kings do not count.
+function materialBalance(state, color) {
+    let value = 0;
+    for (const row of state.board) {
+        for (const p of row) {
+            if (!p || p.type === 'k') continue;
+            value += p.color === color ? PIECE_VALUES[p.type] : -PIECE_VALUES[p.type];
+        }
+    }
+    return value;
+}
+
 // Material (centipawns) that the side to move appears to win by the legal capture
 // `move`: the value of the captured piece, minus the value of the capturing piece
 // when the other side can take it back, or the full piece when it is undefended.
@@ -1090,16 +1103,20 @@ function staticCaptureGain(state, move) {
 // count. This covers any of the mover's pieces, not only the moved piece (a
 // knight left for a pawn, a piece that became undefended, and so on). A moved
 // piece that just won material is not a sacrifice offer, so its recapture is
-// left out. With `lowerOnly`, only captures by a piece of lower value than the
-// victim count (a pawn takes a knight, a king takes a piece, and so on): that is
-// what makes an offer a sacrifice. Returns [{ move, gain, after, state }], best
-// gain first: `after` is the position with the other side to move, `state` the
+// left out. A capture also has to cost the mover material: if the mover is
+// still ahead of its material before the move (for example, a pawn promotes by
+// taking a rook, and the new queen is then taken), it is not a sacrifice offer.
+// With `lowerOnly`, only captures by a piece of lower value than the victim
+// count (a pawn takes a knight, a king takes a piece, and so on): that is what
+// makes an offer a sacrifice. Returns [{ move, gain, after, state }], best gain
+// first: `after` is the position with the other side to move, `state` the
 // position after the reply.
 function captureReplies(state, move, lowerOnly) {
     const after = childState(state, applyMove(state, move));
     const moved = after.board[move.to.r][move.to.c];
     const target = state.board[move.to.r][move.to.c];
     const capturedValue = target ? PIECE_VALUES[target.type] : (move.enPassant ? PIECE_VALUES.p : 0);
+    const balanceBefore = materialBalance(state, state.turn);
     const replies = [];
     for (const reply of legalMoves(after)) {
         const victim = after.board[reply.to.r][reply.to.c];
@@ -1112,7 +1129,9 @@ function captureReplies(state, move, lowerOnly) {
         if (isMovedPiece && capturedValue >= PIECE_VALUES[victim.type]) continue;
         const gain = staticCaptureGain(after, reply);
         if (gain <= 0) continue;
-        replies.push({ move: reply, gain, after, state: childState(after, applyMove(after, reply)) });
+        const replyState = childState(after, applyMove(after, reply));
+        if (materialBalance(replyState, state.turn) >= balanceBefore) continue;
+        replies.push({ move: reply, gain, after, state: replyState });
     }
     replies.sort((x, y) => y.gain - x.gain);
     return replies;
@@ -1188,7 +1207,7 @@ function trapCandidates(state, move, limit) {
 // move lets it go (no forced mate after, or the win falls under +100).
 // Brilliant: a sacrifice (of the moved piece or of any other piece) with loss up
 // to 20 that keeps at least an equal game (after at least -20), when the mover
-// was not already clearly winning (under +500).
+// was not already clearly winning (under +300).
 // Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
 // game, that sets a trap: a tempting reply of the other side (a capture that
 // looks good, or a check that looks safe) is bad for them by at least 300. It
@@ -1199,7 +1218,7 @@ const LABEL_INACCURACY = 120;
 const LABEL_MISTAKE = 300;
 const LABEL_WIN = 300;
 const LABEL_WIN_GONE = 100;
-const LABEL_BRILLIANT_MAX_BEFORE = 500;
+const LABEL_BRILLIANT_MAX_BEFORE = 300;
 const LABEL_TRAP_GAIN = 300;
 
 function moveLabel(loss, wasBest, inBook, extra) {
