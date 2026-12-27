@@ -475,6 +475,12 @@ body.piece-dragging * {
     line-height: 1.5;
 }
 
+.analysis-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 .analysis-list {
     max-height: 260px;
     overflow-y: auto;
@@ -620,7 +626,10 @@ body.piece-dragging * {
                     <h2>Game analysis</h2>
                     <p id="analysisSummary" class="analysis-summary"></p>
                     <div id="analysisList" class="analysis-list"></div>
-                    <button id="analysisBackBtn" class="tool-btn" type="button">Back to final position</button>
+                    <div class="analysis-actions">
+                        <button id="analysisFlipBtn" class="tool-btn" type="button">Flip Board</button>
+                        <button id="analysisBackBtn" class="tool-btn" type="button">Back to final position</button>
+                    </div>
                 </div>
             </aside>
         </section>
@@ -662,6 +671,8 @@ let note = '';                // short message, such as "Draw offer declined."
 let gameMoves = [];           // move objects played in this game, for the analysis
 let viewState = null;         // position shown while reviewing the analysis, or null
 let viewPly = -1;             // number of moves shown in the review
+let analysisFlipped = false;  // true when the Flip Board button puts Black at the bottom
+let analysisAccuracy = null;  // { w, b } accuracy in percent, or null
 let computerOfferedDraw = false; // true after the computer offers a draw this game
 let drawOfferTimer = null;
 let showEval = true;
@@ -688,6 +699,7 @@ const analysisCardEl = document.getElementById('analysisCard');
 const analysisSummaryEl = document.getElementById('analysisSummary');
 const analysisListEl = document.getElementById('analysisList');
 const analysisBackBtn = document.getElementById('analysisBackBtn');
+const analysisFlipBtn = document.getElementById('analysisFlipBtn');
 
 function opposite(color) {
     return color === 'w' ? 'b' : 'w';
@@ -715,7 +727,8 @@ function render() {
     const over = extraResult !== null || isOverStatus(shownStatus);
     // In two-player mode the side to move is always at the bottom.
     // In Player vs Computer, the player (White) stays at the bottom.
-    const flipped = mode === 'pvp' && shown.turn === 'b';
+    // In the analysis, White stays at the bottom until the Flip Board button is used.
+    const flipped = !analysisCardEl.hidden ? analysisFlipped : (mode === 'pvp' && shown.turn === 'b');
 
     const squareLayer = document.createElement('div');
     squareLayer.className = 'board-squares';
@@ -1143,6 +1156,9 @@ function startNewGame() {
     evalShownScore = 0;
     evalShownDepth = 0;
     analysisRows = [];
+    analysisAccuracy = null;
+    analysisEngine = '';
+    analysisFlipped = false;
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
     analysisCardEl.hidden = true;
@@ -1846,7 +1862,18 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         const label = moveLabel(loss, wasBest, inBook);
         rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label });
     }
-    return rows;
+    const accuracy = computeAccuracy(evals.map(e => e.white));
+    return { rows, accuracy };
+}
+
+// Accuracy for the built-in search: evaluate the start position, then use the
+// White evaluations of the analyzed moves.
+function accuracyForBuiltIn(moves, rows) {
+    if (moves.length === 0 || rows.length === 0) return null;
+    const level = { depth: 3, time: 4000 };
+    const evalsWhite = [evaluatePosition(createInitialState(), level)];
+    for (const row of rows) evalsWhite.push(row.evalWhite);
+    return computeAccuracy(evalsWhite);
 }
 
 analyzeBtn.addEventListener('click', () => {
@@ -1855,10 +1882,15 @@ analyzeBtn.addEventListener('click', () => {
     const moves = gameMoves.slice();
     analyzing = true;
     analysisRows = [];
+    analysisAccuracy = null;
     analysisEngine = '';
+    analysisFlipped = false;
+    viewState = null;
+    viewPly = -1;
     analysisCardEl.hidden = false;
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = 'Analyzing with Stockfish...';
+    render();
     updateButtons();
     if (stockfish || (!sfFailed && startStockfish())) {
         sfAnalyzing = true;
@@ -1871,14 +1903,16 @@ analyzeBtn.addEventListener('click', () => {
                 analysisSummaryEl.textContent = `Analyzing with Stockfish... position ${Math.min(done + 1, total)} of ${total}.`;
             },
             () => token !== analysisToken
-        ).then(rows => {
+        ).then(result => {
             if (token !== analysisToken) return;
-            analysisRows = rows;
+            analysisRows = result.rows;
+            analysisAccuracy = result.accuracy;
             analysisEngine = 'Stockfish';
         }).catch(() => {
             if (token !== analysisToken) return;
             // Stockfish stopped: rate the game with the built-in search.
             analysisRows = analyzeGame(moves, 3);
+            analysisAccuracy = accuracyForBuiltIn(moves, analysisRows);
             analysisEngine = '';
         }).then(() => {
             if (token !== analysisToken) return;
@@ -1891,6 +1925,7 @@ analyzeBtn.addEventListener('click', () => {
         });
     } else {
         analysisRows = analyzeGame(moves, 3);
+        analysisAccuracy = accuracyForBuiltIn(moves, analysisRows);
         analyzing = false;
         renderAnalysis();
         updateButtons();
@@ -1936,8 +1971,24 @@ function renderAnalysis() {
             `${plural(c.inaccuracy, 'inaccuracy', 'inaccuracies')}, ` +
             `${plural(c.book, 'book move', 'book moves')}`;
     };
-    analysisSummaryEl.textContent = part('w') + '. ' + part('b') + '. ' + (analysisEngine ? 'Analyzed with ' + analysisEngine + '. ' : '') + 'Click a move to see that position.';
+    const playerName = side => {
+        if (mode === 'pvc') return side === 'w' ? 'Player' : `Computer (${computerLevel.rating})`;
+        return colorName(side);
+    };
+    let accuracyText = '';
+    if (analysisAccuracy) {
+        const accuracyParts = [];
+        if (analysisAccuracy.w !== null) accuracyParts.push(`${playerName('w')} accuracy: ${analysisAccuracy.w.toFixed(1)}%`);
+        if (analysisAccuracy.b !== null) accuracyParts.push(`${playerName('b')} accuracy: ${analysisAccuracy.b.toFixed(1)}%`);
+        if (accuracyParts.length > 0) accuracyText = accuracyParts.join('. ') + '. ';
+    }
+    analysisSummaryEl.textContent = accuracyText + part('w') + '. ' + part('b') + '. ' + (analysisEngine ? 'Analyzed with ' + analysisEngine + '. ' : '') + 'Click a move to see that position.';
 }
+
+analysisFlipBtn.addEventListener('click', () => {
+    analysisFlipped = !analysisFlipped;
+    render();
+});
 
 // Replay the game up to `plies` moves and show that position on the board.
 function showAnalysisPosition(plies) {

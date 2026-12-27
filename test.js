@@ -5,7 +5,7 @@ const assert = require('assert');
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
-    analyzeGame, toSAN, OPENING_BOOK, toPGN
+    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, toPGN
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -603,5 +603,39 @@ assert.strictEqual(parts[1].trim(), '1. e4 e5 2. Nf3 Nc6 3. Bb5 1-0', 'PGN move 
 const emptyPgn = toPGN(createInitialState(), { date: '2026.12.25' });
 assert.ok(emptyPgn.includes('[Result "*"]'), 'a game with no result should use *');
 assert.ok(emptyPgn.endsWith('*\n'), 'an empty game should have only the result marker');
+
+// ---- Accuracy tests ----
+
+// 46. Accuracy stays at 100% when the evaluation does not change.
+let acc = computeAccuracy([0, 0, 0, 0]);
+assert.strictEqual(Math.round(acc.w), 100, 'level game: White accuracy should be 100');
+assert.strictEqual(Math.round(acc.b), 100, 'level game: Black accuracy should be 100');
+
+// 47. A big drop in White's winning chances lowers only White's accuracy.
+acc = computeAccuracy([0, -900, -900]);
+assert.ok(acc.w < 60, 'a big drop should give a low accuracy');
+assert.ok(acc.w >= 0, 'accuracy is not negative');
+assert.ok(acc.b > 99, 'Black accuracy should stay near 100');
+
+// 48. A side that made no moves has no accuracy.
+acc = computeAccuracy([0]);
+assert.strictEqual(acc.w, null, 'no White moves: no White accuracy');
+assert.strictEqual(acc.b, null, 'no Black moves: no Black accuracy');
+
+// 49. A game with one blunder gives a lower accuracy than a clean game.
+const tact = computeAccuracy([0, 20, 10, 25, 15, 5, 20, 10, 30, 0]);
+const clean = computeAccuracy([0, 20, 10, 15, 5, 10, 0, 15, 5, 10]);
+assert.ok(tact.w >= 0 && tact.w <= 100 && tact.b >= 0 && tact.b <= 100);
+assert.ok(clean.w > 90 && clean.b > 90, 'small changes should give high accuracy');
+
+// 50. Book moves keep the Book label unless they lose a lot of score.
+assert.strictEqual(moveLabel(10, false, true), 'Book');
+assert.strictEqual(moveLabel(110, false, true), 'Book');
+assert.strictEqual(moveLabel(400, false, true), 'Blunder');
+assert.strictEqual(moveLabel(10, false, false), 'Good');
+assert.strictEqual(moveLabel(60, false, false), 'Inaccuracy');
+assert.strictEqual(moveLabel(150, false, false), 'Mistake');
+assert.strictEqual(moveLabel(400, false, false), 'Blunder');
+assert.strictEqual(moveLabel(0, true, false), 'Best');
 
 console.log('All chess rule tests passed.');

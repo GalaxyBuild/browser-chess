@@ -10,12 +10,13 @@ A simple chess game that runs in the browser. Two players share one screen, or y
 - Draw rules: the fifty-move rule (50 moves by each side with no pawn move and no capture) and threefold repetition (the same position three times). The game ends as a draw when either rule applies.
 - Castling on both sides, with the normal rules: no castling out of check, through check, or after the king or rook moves.
 - En passant and pawn promotion. The player picks the new piece.
+- An accuracy score in the game analysis, shown as a percent for each side: White and Black, or Player and Computer in Play computer mode. It uses the method from Lichess: Stockfish evaluations are turned into winning chances (Win%), each move is scored by the drop in Win%, and the game score is the average of a weighted mean (weighted by how much the winning chance changed around the move) and a harmonic mean of the move scores.
 - A move list in standard chess notation (SAN): `e4`, `Nf3`, `exd5`, `Nge2`, `R1a2`, `e8=Q+`, `O-O`, `O-O-O`, `Qh4#`.
 - A list of captured pieces.
 - A "New game" button.
 - Resign and Offer draw buttons.
 - An Export PGN button. It downloads the game as a PGN file with the player names, the date, the result and the moves.
-- An Analyze game button for finished games. It shows an evaluation and a label for each move: Book (a known opening move), Best, Good, Inaccuracy, Mistake or Blunder. When Stockfish runs, the review uses Stockfish (depth 14) for the evaluations and labels, so it matches the eval bar. It also shows a short summary and a board review: click a move to see that position, or use the left and right arrow keys to go back and forth one move at a time.
+- An Analyze game button for finished games. It shows an evaluation and a label for each move: Book (a known opening move), Best, Good, Inaccuracy, Mistake or Blunder. When Stockfish runs, the review uses Stockfish (depth 14) for the evaluations and labels, so it matches the eval bar. It also shows an accuracy score for each player, a short summary and a board review: click a move to see that position, or use the left and right arrow keys to go back and forth one move at a time. The review board always keeps White at the bottom. Use the "Flip Board" button in the analysis to put Black at the bottom.
 - When the game ends, the board shows no selection and no legal move markers.
 - An evaluation bar next to the board. White is at the bottom of the bar. The bar uses the Stockfish chess engine (version 16, single thread), and it moves as Stockfish finds a deeper answer, so blunders show right away. Stockfish also runs when you open `index.html` as a local file. If the engine cannot start, the bar and the analysis use the built-in search instead. The "Eval bar" button turns the bar on and off.
 
@@ -52,6 +53,7 @@ node test.js
 - The computer always plays Black. You cannot pick the Black side yet.
 - The computer uses a simple board evaluation. The top levels search deeper, but they are not a full chess engine. The eval bar and the analysis use Stockfish when it starts; if not, they use the built-in search.
 - When Stockfish runs, the analysis searches each position to depth 14. It can take a few seconds for a short game and longer for a long game. If Stockfish cannot start, the analysis uses a short built-in search (3 moves ahead).
+- The accuracy uses the published Lichess method with Stockfish evaluations. Chess.com uses its own score (CAPS2) and does not publish its formula, so the accuracy here can differ from the Chess.com number. Move labels use these limits on lost score: 50 (Inaccuracy), 120 (Mistake) and 300 (Blunder) centipawns.
 - The opening book has about 2580 lines and covers the named openings from the Lichess list. A move leaves the book when the game goes outside those lines. A book move stays Book unless it loses a lot of score (for example, a named line that walks into a mate).
 - No insufficient material rule.
 - No move history undo or takeback.

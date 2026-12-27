@@ -926,6 +926,81 @@ function moveLabel(loss, wasBest, inBook) {
     return 'Good';
 }
 
+// Accuracy, using the method from Lichess: turn each engine evaluation into a
+// winning chance (Win%), score each move by the drop in Win%, then combine the
+// move scores with a volatility-weighted mean and a harmonic mean.
+const ACC_WIN_CP = 0.00368208;
+const ACC_A = 103.1668100711649;
+const ACC_B = -0.04354415386753951;
+const ACC_C = -3.166924740191411;
+
+function winPercentFromCp(cp) {
+    const value = 50 + 50 * (2 / (1 + Math.exp(-ACC_WIN_CP * cp)) - 1);
+    return value < 0 ? 0 : (value > 100 ? 100 : value);
+}
+
+function accuracyFromWinPercents(before, after) {
+    if (after >= before) return 100;
+    const drop = before - after;
+    const raw = ACC_A * Math.exp(ACC_B * drop) + ACC_C + 1;
+    return raw < 0 ? 0 : (raw > 100 ? 100 : raw);
+}
+
+function standardDeviation(values) {
+    if (values.length < 2) return 0;
+    const mean = values.reduce((a, b) => a + b, 0) / values.length;
+    const variance = values.reduce((a, b) => a + (b - mean) * (b - mean), 0) / values.length;
+    return Math.sqrt(variance);
+}
+
+// evalsWhite: White's evaluation in centipawns for each position: before move 1,
+// after move 1, ..., after the last move. Returns { w, b } accuracy in percent
+// (0 to 100), or null for a side that made no moves.
+function computeAccuracy(evalsWhite) {
+    const n = evalsWhite.length - 1;
+    if (n < 1) return { w: null, b: null };
+    const wins = evalsWhite.map(cp => winPercentFromCp(cp));
+    // Window size follows Lichess: the game is cut into windows of 2 to 8 positions.
+    // A move is weighted by the standard deviation of Win% in its window.
+    const windowSize = Math.max(2, Math.min(8, Math.floor(n / 10)));
+    const windows = [];
+    const pad = Math.min(windowSize, wins.length) - 2;
+    for (let i = 0; i < pad; i++) windows.push(wins.slice(0, windowSize));
+    for (let i = 0; i + windowSize <= wins.length; i++) windows.push(wins.slice(i, i + windowSize));
+    const weights = [];
+    for (let i = 0; i < n; i++) {
+        const window = windows[i] || wins.slice(0, Math.min(windowSize, wins.length));
+        weights.push(Math.max(0.5, Math.min(12, standardDeviation(window))));
+    }
+    const accuracies = [];
+    for (let i = 0; i < n; i++) {
+        const whiteMove = i % 2 === 0;
+        const before = whiteMove ? wins[i] : 100 - wins[i];
+        const after = whiteMove ? wins[i + 1] : 100 - wins[i + 1];
+        accuracies.push(accuracyFromWinPercents(before, after));
+    }
+    const result = { w: null, b: null };
+    for (const [color, parity] of [['w', 0], ['b', 1]]) {
+        const items = [];
+        for (let i = parity; i < n; i += 2) items.push({ acc: accuracies[i], weight: weights[i] });
+        if (items.length === 0) continue;
+        let sumWeight = 0;
+        let sumWeighted = 0;
+        let sumInverse = 0;
+        let allPositive = true;
+        for (const item of items) {
+            sumWeight += item.weight;
+            sumWeighted += item.acc * item.weight;
+            if (item.acc > 0) sumInverse += 1 / item.acc;
+            else allPositive = false;
+        }
+        const weighted = sumWeight > 0 ? sumWeighted / sumWeight : 0;
+        const harmonic = allPositive && sumInverse > 0 ? items.length / sumInverse : 0;
+        result[color] = (weighted + harmonic) / 2;
+    }
+    return result;
+}
+
 // Review a finished game. `moves` is the list of move objects that were played, in order.
 // Returns one row per move: { move, san, evalWhite, loss, label }.
 // evalWhite is the evaluation after the move in centipawns from White's point of view.
@@ -1041,7 +1116,7 @@ if (typeof module !== 'undefined' && module.exports) {
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
         legalMoves, makeMove, toSAN, getStatus, positionKey,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
-        evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, sameMove, hashState,
+        evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, toPGN
     };
 }
