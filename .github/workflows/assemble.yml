@@ -1,0 +1,34 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.go'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "9addeaa3a4bd96b84c672c76e418436b35f2165ce6a27d52fc0416e866bca5f3"
+          git apply --whitespace=nowarn /tmp/apply.patch
+      - name: Check hashes
+        run: |
+          set -e
+          test "$(git hash-object index.html)" = "98196f6b6afea6bc92a449deb90c7b2a9f5bd95b"
+          test "$(git hash-object chess.js)" = "b6618b49add40cf9e366a6d73a715f191f3fcc0b"
+          test "$(git hash-object test.js)" = "fd675a26ad607b9bafd4ca2f3c0ed64d37295876"
+          test "$(git hash-object README.md)" = "a326d11924e84ceef70fa44ed92eb44eca0a6ca3"
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "GalaxyBuild"
+          git config user.email "GalaxyBuild@users.noreply.github.com"
+          git add index.html chess.js test.js README.md
+          git rm -q .push.b64.* .push.go
+          git commit -m "Make computer draw offers more human"
+          git push
