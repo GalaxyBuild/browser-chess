@@ -334,8 +334,23 @@ body {
 
 .piece.drag-ghost {
     position: fixed;
+    left: 0;
+    top: 0;
     z-index: 20;
     pointer-events: none;
+    margin: 0;
+    will-change: transform;
+}
+
+/* A piece that just moved slides from its old square to the new one. */
+.piece.piece-moving {
+    animation: piece-slide 0.15s ease-out;
+    z-index: 1;
+}
+
+@keyframes piece-slide {
+    from { transform: translate(var(--slide-x, 0), var(--slide-y, 0)); }
+    to { transform: translate(0, 0); }
 }
 
 body.piece-dragging,
@@ -949,7 +964,7 @@ body.piece-dragging * {
             <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. Right-click the board to cancel a premove or a selection.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle and a recapture. If your premove is not legal after the other side moves, it is dropped. A drag that is in progress stays when the other side moves, so you can keep holding the piece. Right-click the board to cancel a premove or a selection.</p>
     </main>
 
     <script src="book.js"></script>
@@ -1209,6 +1224,19 @@ function render() {
 
     // Layer 3: the pieces. Each piece is its own element on top of the squares,
     // so a drag shows only the piece, not the square or the coordinates.
+    // A new move slides its piece from the old square. The slide also stays
+    // through a quick redraw, for example when the computer starts to think.
+    // It is skipped when the board flipped, because the old square moved.
+    // The board may flip after a move (two-player mode): then a slide is wrong.
+    const flippedChanged = lastViewFlipped !== null && lastViewFlipped !== flipped;
+    if (!viewState) lastViewFlipped = flipped;
+    if (!viewState && lastMove && gameMoves.length === lastAnimMoveCount + 1) {
+        lastAnimMoveCount = gameMoves.length;
+        lastMoveSlide = flippedChanged ? null : { fromR: lastMove.from.r, fromC: lastMove.from.c, toR: lastMove.to.r, toC: lastMove.to.c };
+        clearTimeout(slideTimer);
+        slideTimer = setTimeout(() => { lastMoveSlide = null; }, 220);
+    }
+    const slide = !viewState && lastMoveSlide ? lastMoveSlide : null;
     for (let vr = 0; vr < 8; vr++) {
         for (let vc = 0; vc < 8; vc++) {
             const r = flipped ? 7 - vr : vr;
@@ -1223,6 +1251,15 @@ function render() {
             span.dataset.c = c;
             span.textContent = PIECE_GLYPHS[piece.color][piece.type];
             span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
+            // Slide the piece that made the last move from its old square.
+            if (slide && r === slide.toR && c === slide.toC) {
+                const fromPos = viewPos(slide.fromR, slide.fromC, flipped);
+                span.classList.add('piece-moving');
+                span.style.setProperty('--slide-x', ((fromPos.vc - vc) * 100) + '%');
+                span.style.setProperty('--slide-y', ((fromPos.vr - vr) * 100) + '%');
+            }
+            // Keep a piece that is being dragged hidden while the board is redrawn.
+            if (dragging && dragging.r === r && dragging.c === c) span.classList.add('drag-source');
             const canPick = (inReview() || !viewState) && piece.color === shown.turn && !over && !pendingPromotion && !thinking;
             const premoveNow = premoveSide();
             const canPre = !over && !pendingPromotion && premoveNow !== null && piece.color === premoveNow;
@@ -1455,6 +1492,10 @@ function squareElement(r, c) {
 // Drag and drop. A copy of the piece follows the pointer, so the dragged piece
 // looks exactly like a normal piece and sits under the pointer.
 let dragging = null;   // drag state or null
+let lastAnimMoveCount = 0; // gameMoves.length at the last slide animation
+let lastMoveSlide = null;   // slide to draw on a redraw of the same position
+let slideTimer = null;
+let lastViewFlipped = null; // board orientation on the last render
 let dragMoved = false; // true when the drop made a move or opened the promotion picker
 let suppressClick = false; // true right after a drag, to skip the click that follows
 
@@ -1505,11 +1546,16 @@ function onPiecePointerDown(e, r, c) {
     // The copy follows the pointer and keeps the grab offset of the real piece.
     const span = e.currentTarget;
     const rect = span.getBoundingClientRect();
+    const computed = getComputedStyle(span);
     const ghost = span.cloneNode(true);
-    ghost.classList.remove('movable');
+    ghost.classList.remove('movable', 'piece-moving');
     ghost.classList.add('drag-ghost');
     ghost.style.width = rect.width + 'px';
     ghost.style.height = rect.height + 'px';
+    ghost.style.fontSize = computed.fontSize;
+    ghost.style.lineHeight = computed.lineHeight;
+    // Scale the piece around the point where the pointer holds it.
+    ghost.style.transformOrigin = (e.clientX - rect.left) + 'px ' + (e.clientY - rect.top) + 'px';
     document.body.appendChild(ghost);
     span.classList.add('drag-source');
     document.body.classList.add('piece-dragging');
@@ -1525,17 +1571,25 @@ function onPiecePointerDown(e, r, c) {
 
 function moveDragGhost(x, y) {
     if (!dragging || !dragging.ghost) return;
-    dragging.ghost.style.left = (x - dragging.grabX) + 'px';
-    dragging.ghost.style.top = (y - dragging.grabY) + 'px';
+    dragging.ghost.style.transform = 'translate3d(' + (x - dragging.grabX) + 'px,' + (y - dragging.grabY) + 'px,0) scale(1.06)';
 }
 
 function onPointerDragMove(e) {
     if (!dragging || e.pointerId !== dragging.pointerId) return;
+    // The button may have been let go outside the window. A mouse pointer with
+    // no button held is not dragging any more: cancel, so no copy stays behind.
+    if (e.pointerType === 'mouse' && e.buttons === 0) {
+        cancelDrag();
+        return;
+    }
     moveDragGhost(e.clientX, e.clientY);
     if (Math.abs(e.clientX - dragging.startX) > 4 || Math.abs(e.clientY - dragging.startY) > 4) {
         dragging.moved = true;
     }
 }
+
+// The window lost focus during a drag: drop the drag cleanly.
+window.addEventListener('blur', () => { if (dragging) cancelDrag(); });
 
 // Stop the drag, remove the copy, and make the real piece visible again.
 function endDrag() {
@@ -1673,8 +1727,12 @@ function doMove(move) {
             clockLast = performance.now();
         }
         lastMove = { from: move.from, to: move.to };
-        selected = null;
-        legalForSelected = [];
+        // Keep the selection when the player holds a piece in a drag (a premove
+        // drop after the opponent's move). The drop then reads the kept list.
+        if (!dragging) {
+            selected = null;
+            legalForSelected = [];
+        }
         note = '';
         if (move.castle) playSound('castle');
         else if (move.promotion) playSound('promote');
@@ -1790,6 +1848,8 @@ function rebuildGame() {
         if (cap) captured[mover].push(cap.type);
         lastMove = { from: move.from, to: move.to };
     }
+    lastAnimMoveCount = gameMoves.length;
+    lastMoveSlide = null;
 }
 
 function takeback() {
@@ -1951,6 +2011,8 @@ function startNewGame() {
     note = '';
     resultPopupShown = false;
     gameMoves = [];
+    lastAnimMoveCount = 0;
+    lastMoveSlide = null;
     viewState = null;
     viewPly = -1;
     cancelAnalysis();

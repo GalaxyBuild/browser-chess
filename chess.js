@@ -130,15 +130,24 @@ function isKingInCheck(board, color) {
 }
 
 // All pseudo-legal moves for the piece on square (r, c). Ignores check.
-function pseudoMovesForPiece(state, r, c) {
+// opts.ownCapture also lists moves onto the mover's own pieces (premove recaptures).
+// opts.relaxCastle lists castling moves even when a square is attacked now
+// (the attack may go away after the opponent's move).
+function pseudoMovesForPiece(state, r, c, opts) {
     const board = state.board;
     const piece = board[r][c];
     if (!piece) return [];
+    const ownCapture = !!(opts && opts.ownCapture);
+    const relaxCastle = !!(opts && opts.relaxCastle);
     const moves = [];
     const add = (tr, tc, extra) => {
         if (!inside(tr, tc)) return false;
         const target = board[tr][tc];
-        if (target && target.color === piece.color) return false;
+        if (target && target.color === piece.color) {
+            if (!ownCapture) return false;
+            moves.push(Object.assign({ from: { r, c }, to: { r: tr, c: tc } }, extra || {}));
+            return false;
+        }
         moves.push(Object.assign({ from: { r, c }, to: { r: tr, c: tc } }, extra || {}));
         return !target;
     };
@@ -170,7 +179,7 @@ function pseudoMovesForPiece(state, r, c) {
             const target = board[tr][tc];
             const isEnPassant = !target && state.enPassant &&
                 state.enPassant.r === tr && state.enPassant.c === tc;
-            if (target && target.color !== piece.color) {
+            if (target && (target.color !== piece.color || ownCapture)) {
                 if (tr === promoRow) {
                     for (const p of ['q', 'r', 'b', 'n']) {
                         moves.push({ from: { r, c }, to: { r: tr, c: tc }, promotion: p });
@@ -202,20 +211,20 @@ function pseudoMovesForPiece(state, r, c) {
         // Castling
         const enemy = piece.color === 'w' ? 'b' : 'w';
         const homeRow = piece.color === 'w' ? 7 : 0;
-        if (r === homeRow && c === 4 && !isKingInCheck(board, piece.color)) {
+        if (r === homeRow && c === 4 && (relaxCastle || !isKingInCheck(board, piece.color))) {
             const kingSideKey = piece.color === 'w' ? 'wk' : 'bk';
             const queenSideKey = piece.color === 'w' ? 'wq' : 'bq';
             const rook = piece.color === 'w' ? 'r' : 'r';
             if (state.castling[kingSideKey] &&
                 !board[homeRow][5] && !board[homeRow][6] &&
                 board[homeRow][7] && board[homeRow][7].type === rook && board[homeRow][7].color === piece.color &&
-                !isAttacked(board, homeRow, 5, enemy) && !isAttacked(board, homeRow, 6, enemy)) {
+                (relaxCastle || (!isAttacked(board, homeRow, 5, enemy) && !isAttacked(board, homeRow, 6, enemy)))) {
                 moves.push({ from: { r, c }, to: { r: homeRow, c: 6 }, castle: 'k' });
             }
             if (state.castling[queenSideKey] &&
                 !board[homeRow][1] && !board[homeRow][2] && !board[homeRow][3] &&
                 board[homeRow][0] && board[homeRow][0].type === rook && board[homeRow][0].color === piece.color &&
-                !isAttacked(board, homeRow, 3, enemy) && !isAttacked(board, homeRow, 2, enemy)) {
+                (relaxCastle || (!isAttacked(board, homeRow, 3, enemy) && !isAttacked(board, homeRow, 2, enemy)))) {
                 moves.push({ from: { r, c }, to: { r: homeRow, c: 2 }, castle: 'q' });
             }
         }
@@ -229,7 +238,10 @@ function pseudoMovesForPiece(state, r, c) {
         let tr = r + dr, tc = c + dc;
         while (inside(tr, tc)) {
             const target = board[tr][tc];
-            if (target && target.color === piece.color) break;
+            if (target && target.color === piece.color) {
+                if (ownCapture) moves.push({ from: { r, c }, to: { r: tr, c: tc } });
+                break;
+            }
             moves.push({ from: { r, c }, to: { r: tr, c: tc } });
             if (target) break;
             tr += dr;
@@ -354,14 +366,21 @@ function applyMove(state, move) {
 }
 
 // All legal moves for the side to move. `color` defaults to state.turn.
-function legalMoves(state, color) {
+// `opts` is passed on to pseudoMovesForPiece (premove rules).
+function legalMoves(state, color, opts) {
     const side = color || state.turn;
     const result = [];
     for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
             const p = state.board[r][c];
             if (!p || p.color !== side) continue;
-            for (const move of pseudoMovesForPiece(state, r, c)) {
+            for (const move of pseudoMovesForPiece(state, r, c, opts)) {
+                // A premove castle is kept even if a square is attacked now.
+                // The real move check runs when the turn comes.
+                if (opts && opts.relaxCastle && move.castle) {
+                    result.push(move);
+                    continue;
+                }
                 const next = applyMove(state, move);
                 if (!isKingInCheck(next.board, side)) result.push(move);
             }
@@ -374,8 +393,12 @@ function legalMoves(state, color) {
 // as if the other side had passed the turn. The caller checks the premove
 // against the real position when the turn comes. Moves onto the enemy king are
 // left out, because the enemy king moves out of check on its own turn.
+// Castling is listed as long as the king and rook have the right and the path is
+// empty. A recapture onto an own piece is listed when the other side attacks
+// that piece now, so the other side may take it on this turn.
 function premoveLegalMoves(state) {
     const moveColor = state.turn === 'w' ? 'b' : 'w';
+    const enemy = state.turn;
     const pseudo = {
         board: state.board,
         turn: moveColor,
@@ -385,9 +408,13 @@ function premoveLegalMoves(state) {
         fullmove: state.fullmove,
         history: state.history
     };
-    return legalMoves(pseudo).filter(m => {
+    return legalMoves(pseudo, moveColor, { ownCapture: true, relaxCastle: true }).filter(m => {
         const target = state.board[m.to.r][m.to.c];
-        return !(target && target.type === 'k');
+        if (target && target.type === 'k') return false;
+        if (target && target.color === moveColor) {
+            return isAttacked(state.board, m.to.r, m.to.c, enemy);
+        }
+        return true;
     });
 }
 

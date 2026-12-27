@@ -7,7 +7,7 @@ const {
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
-    premoveLegalMoves, engineClockBudget
+    premoveLegalMoves, engineClockBudget, isAttacked
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -735,6 +735,74 @@ s.board[0][4] = { type: 'k', color: 'b' };
 s.board[1][4] = { type: 'r', color: 'w' }; // rook e7, next to the Black king
 pre = premoveLegalMoves(s);
 assert.ok(!pre.some(m => m.to.r === 0 && m.to.c === 4), 'the enemy king is not a premove target');
+
+// 60. Premove castling is offered even when a castling square is attacked now,
+// and the real move check still drops it while the attack stays.
+s = emptyState('b');
+s.castling = { wk: true, wq: true, bk: false, bq: false };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][7] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[3][1] = { type: 'b', color: 'b' }; // bishop b5 attacks f1 now
+pre = premoveLegalMoves(s);
+assert.ok(isAttacked(s.board, 7, 5, 'b'), 'f1 is attacked by the bishop on b5');
+assert.ok(pre.some(m => m.from.r === 7 && m.from.c === 4 && m.to.r === 7 && m.to.c === 6 && m.castle === 'k'), 'O-O is a premove while f1 is attacked now');
+assert.ok(!legalMoves(s, 'w').some(m => m.castle === 'k'), 'O-O is not legal for White while f1 is attacked');
+move(s, 3, 1, 4, 0); // Black moves the bishop to a4, away from f1. Now it is White to move
+assert.ok(legalMoves(s).some(m => m.from.r === 7 && m.from.c === 4 && m.to.r === 7 && m.to.c === 6 && m.castle === 'k'), 'O-O is legal after the bishop leaves f1');
+// No castling premove without the castling right, or with a full path.
+s = emptyState('b');
+s.castling = { wk: true, wq: false, bk: false, bq: false };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][7] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.castling.wk = false;
+assert.ok(!premoveLegalMoves(s).some(m => m.castle === 'k'), 'no O-O premove without the castling right');
+s.castling.wk = true;
+s.board[7][5] = { type: 'b', color: 'w' };
+assert.ok(!premoveLegalMoves(s).some(m => m.castle === 'k'), 'no O-O premove when f1 is full');
+// Queen side needs b1, c1 and d1 empty.
+s = emptyState('b');
+s.castling = { wk: false, wq: true, bk: false, bq: false };
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+pre = premoveLegalMoves(s);
+assert.ok(pre.some(m => m.from.r === 7 && m.from.c === 4 && m.to.r === 7 && m.to.c === 2 && m.castle === 'q'), 'O-O-O is a premove');
+s.board[7][1] = { type: 'n', color: 'w' };
+assert.ok(!premoveLegalMoves(s).some(m => m.castle === 'q'), 'no O-O-O premove when b1 is full');
+
+// 61. Premove recapture: a move onto an own piece is listed when the other side attacks that piece.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][3] = { type: 'r', color: 'w' }; // rook d1
+s.board[6][3] = { type: 'n', color: 'w' }; // knight d2
+s.board[3][0] = { type: 'b', color: 'b' }; // bishop a5 attacks d2
+pre = premoveLegalMoves(s);
+assert.ok(isAttacked(s.board, 6, 3, 'b'), 'd2 is attacked by the bishop');
+assert.ok(pre.some(m => m.from.r === 7 && m.from.c === 3 && m.to.r === 6 && m.to.c === 3), 'Rxd2 is a premove recapture');
+s.board[3][0] = null; // take the attacker away
+assert.ok(!premoveLegalMoves(s).some(m => m.from.r === 7 && m.from.c === 3 && m.to.r === 6 && m.to.c === 3), 'no premove onto a safe own piece');
+// A pawn does not premove a push into an own piece, but it can premove a recapture.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' }; // White pawn e4
+s.board[3][4] = { type: 'q', color: 'w' }; // own queen e5
+s.board[2][5] = { type: 'b', color: 'b' }; // bishop f6 attacks e5
+pre = premoveLegalMoves(s);
+assert.ok(!pre.some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 4), 'a pawn does not premove a push into an own piece');
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' }; // White pawn e4
+s.board[5][3] = { type: 'p', color: 'w' }; // White pawn d3
+s.board[3][3] = { type: 'p', color: 'b' }; // Black pawn d5 attacks e4
+pre = premoveLegalMoves(s);
+assert.ok(isAttacked(s.board, 4, 4, 'b'), 'e4 is attacked by the Black pawn');
+assert.ok(pre.some(m => m.from.r === 5 && m.from.c === 3 && m.to.r === 4 && m.to.c === 4), 'dxe4 is a premove recapture');
+assert.ok(!pre.some(m => m.to.r === 0 && m.to.c === 4), 'no premove onto the enemy king');
 
 // 59. Engine time budget in clock games: strong levels think fast in bullet and keep time.
 assert.strictEqual(engineClockBudget(500, 60000, 0), 500, 'never more than the level time limit');
