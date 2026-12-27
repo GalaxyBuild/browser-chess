@@ -1,0 +1,43 @@
+name: Assemble files from parts
+on:
+  push:
+    branches: [main]
+    paths: ['parts/**']
+jobs:
+  assemble:
+    if: ${{ github.actor != 'github-actions[bot]' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble
+        run: |
+          set -e
+          exec > >(tee /tmp/build.log) 2>&1
+          set -x
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          onfail() {
+            st=$?
+            echo "FAILED status $st"
+            tail -n 60 /tmp/build.log > build-error.txt
+            git add -f build-error.txt
+            git commit -m 'Log assemble error' || true
+            git push || true
+            exit $st
+          }
+          trap onfail ERR
+          if [ ! -f parts/DONE ]; then echo "no DONE"; trap - ERR; exit 0; fi
+          for name in index.html chess.js book.js README.md test.js; do cat parts/$name.?* | base64 -d | gunzip > $name; done
+          git rm -r -q parts
+          curl -fsSL -o stockfish-nnue-16-single.js https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js
+          curl -fsSL -o stockfish-nnue-16-single.wasm https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.wasm
+          echo "e2958bb89fc6ee0faedde87284bbb7e14da2ab224f06ca1bd82e62eaca87d00b  stockfish-nnue-16-single.js" | sha256sum -c -
+          echo "a7acf7f20cb81d755b39b3dd42a4bdfd6e8c8d3d203d9fbdc525e40e1f68df08  stockfish-nnue-16-single.wasm" | sha256sum -c -
+          node -e 'const fs=require("fs");const engine=fs.readFileSync("stockfish-nnue-16-single.js","utf8");const wasm=fs.readFileSync("stockfish-nnue-16-single.wasm").toString("base64");const out="// Stockfish 16 (single thread) bundled for pages opened as local files.\n// It contains stockfish-nnue-16-single.js and stockfish-nnue-16-single.wasm (GPLv3,\n// see STOCKFISH-LICENSE.txt). The page starts it from a blob worker on file:// pages.\nwindow.STOCKFISH_LOCAL = {\nengine: "+JSON.stringify(engine)+",\nwasm: "+JSON.stringify(wasm)+"\n};\n";fs.writeFileSync("stockfish-local.js",out);'
+          git add index.html chess.js book.js README.md test.js stockfish-nnue-16-single.js stockfish-nnue-16-single.wasm stockfish-local.js
+          git commit -m 'Use Stockfish for local files and game analysis; expand opening book'
+          trap - ERR
+          git push
+          node test.js
