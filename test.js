@@ -758,6 +758,22 @@ assert.strictEqual(temptingReplies(s, hxg8q).length, 0, 'no sacrifice offer afte
 // Brilliant is not given to a player who is already clearly winning (3 pawns).
 assert.strictEqual(moveLabel(0, true, false, { before: 300, after: 480, sacrifice: true }), 'Best', 'no Brilliant when already winning by 3 pawns');
 assert.strictEqual(moveLabel(0, true, false, { before: 299, after: 299, sacrifice: true }), 'Brilliant', 'Brilliant is possible just under +3 pawns');
+// A trapped piece that cannot be saved is not a sacrifice: Bxb3 with a bishop
+// stuck on a2 (attacked by the king, defended by the queen) only takes a pawn
+// before the bishop goes. It is a desperado move, so it is not Brilliant.
+s = emptyState('b');
+s.board[1][6] = { type: 'k', color: 'b' }; // black king g7
+s.board[0][6] = { type: 'r', color: 'b' }; // rook g8
+s.board[1][0] = { type: 'p', color: 'b' }; // pawn a7
+s.board[1][1] = { type: 'p', color: 'b' }; // pawn b7
+s.board[1][5] = { type: 'p', color: 'b' }; // pawn f7
+s.board[3][0] = { type: 'q', color: 'b' }; // queen a5 defends a2
+s.board[6][0] = { type: 'b', color: 'b' }; // bishop a2, boxed in
+s.board[6][1] = { type: 'k', color: 'w' }; // white king b2 attacks a2
+s.board[5][1] = { type: 'p', color: 'w' }; // pawn b3 blocks the b3 square
+const bxb3 = { from: { r: 6, c: 0 }, to: { r: 5, c: 1 } };
+assert.strictEqual(sacrificeOffer(s, bxb3), false, 'Bxb3 with a bishop that cannot be saved is a desperado move, not a sacrifice');
+assert.strictEqual(moveLabel(0, true, false, { before: 250, after: 300, sacrifice: sacrificeOffer(s, bxb3) }), 'Best', 'Bxb3 is Best, not Brilliant');
 
 // 51. Opening names come from the longest matching line.
 assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');

@@ -1099,6 +1099,30 @@ function staticCaptureGain(state, move) {
     return PIECE_VALUES[victim.type] - (back === null ? 0 : PIECE_VALUES[capturer.type]);
 }
 
+// True when the mover's piece on (r, c) cannot be saved: it has no legal move
+// that keeps it safe. Every legal move of the piece leaves it where the other
+// side can win material by taking it, or the piece cannot move at all. A move
+// that offers such a piece is not a sacrifice: the piece was lost anyway (for
+// example, a trapped bishop that takes a pawn before it goes).
+function pieceCannotBeSaved(state, r, c) {
+    const piece = state.board[r][c];
+    if (!piece || piece.color !== state.turn) return true;
+    const moves = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
+    if (moves.length === 0) return true;
+    for (const m of moves) {
+        const after = childState(state, applyMove(state, m));
+        let lost = false;
+        for (const reply of legalMoves(after)) {
+            if (reply.to.r !== m.to.r || reply.to.c !== m.to.c) continue;
+            const victim = after.board[reply.to.r][reply.to.c];
+            if (!victim || victim.color !== state.turn || victim.type === 'k') continue;
+            if (staticCaptureGain(after, reply) > 0) { lost = true; break; }
+        }
+        if (!lost) return false;
+    }
+    return true;
+}
+
 // Captures for the other side after `move` that win material by the static
 // count. This covers any of the mover's pieces, not only the moved piece (a
 // knight left for a pawn, a piece that became undefended, and so on). A moved
@@ -1108,9 +1132,10 @@ function staticCaptureGain(state, move) {
 // taking a rook, and the new queen is then taken), it is not a sacrifice offer.
 // With `lowerOnly`, only captures by a piece of lower value than the victim
 // count (a pawn takes a knight, a king takes a piece, and so on): that is what
-// makes an offer a sacrifice. Returns [{ move, gain, after, state }], best gain
-// first: `after` is the position with the other side to move, `state` the
-// position after the reply.
+// makes an offer a sacrifice. A piece that cannot be saved anyway (see
+// pieceCannotBeSaved) is not a sacrifice either. Returns [{ move, gain, after,
+// state }], best gain first: `after` is the position with the other side to
+// move, `state` the position after the reply.
 function captureReplies(state, move, lowerOnly) {
     const after = childState(state, applyMove(state, move));
     const moved = after.board[move.to.r][move.to.c];
@@ -1129,6 +1154,11 @@ function captureReplies(state, move, lowerOnly) {
         if (isMovedPiece && capturedValue >= PIECE_VALUES[victim.type]) continue;
         const gain = staticCaptureGain(after, reply);
         if (gain <= 0) continue;
+        if (lowerOnly) {
+            const fromR = isMovedPiece ? move.from.r : reply.to.r;
+            const fromC = isMovedPiece ? move.from.c : reply.to.c;
+            if (pieceCannotBeSaved(state, fromR, fromC)) continue;
+        }
         const replyState = childState(after, applyMove(after, reply));
         if (materialBalance(replyState, state.turn) >= balanceBefore) continue;
         replies.push({ move: reply, gain, after, state: replyState });
