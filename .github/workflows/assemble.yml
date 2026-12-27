@@ -1,0 +1,32 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.patch'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          git apply --whitespace=nowarn .push.patch
+      - name: Check hashes
+        run: |
+          set -e
+          test "$(git hash-object index.html)" = "dfe4e18c740398e256cabe7a522891491226a584"
+          test "$(git hash-object chess.js)" = "f096a1f48c9d545887e973649bb4d2f828aacc4c"
+          test "$(git hash-object test.js)" = "6d3d1630d1e81b142a37c460041b993d7e0e5ce0"
+          test "$(git hash-object README.md)" = "87212f4db8987b021a2f29b0943eeda993c951c2"
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "GalaxyBuild"
+          git config user.email "GalaxyBuild@users.noreply.github.com"
+          git add index.html chess.js test.js README.md
+          git rm -q .push.patch
+          git commit -m "Make computer move times human-like with a clock"
+          git push
