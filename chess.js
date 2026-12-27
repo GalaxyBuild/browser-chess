@@ -1003,14 +1003,87 @@ function openingNameFor(sanMoves) {
     return '';
 }
 
-// Label for one move in the analysis. A book move stays Book unless it loses a
-// lot of score (for example, a named line that walks into a mate).
-function moveLabel(loss, wasBest, inBook) {
-    if (inBook && loss < 300) return 'Book';
-    if (loss >= 300) return 'Blunder';
-    if (loss >= 120) return 'Mistake';
-    if (loss >= 50) return 'Inaccuracy';
+// The other side's cheapest capture of the moved piece on its new square, or null.
+// Returns { move, value, after }: the reply, the value of the capturing piece and
+// the position after the move (the other side to move).
+function temptingCapture(state, move) {
+    const next = applyMove(state, move);
+    const after = childState(state, next);
+    const moved = after.board[move.to.r][move.to.c];
+    if (!moved || moved.type === 'k') return null;
+    let best = null;
+    let bestValue = Infinity;
+    for (const reply of legalMoves(after)) {
+        if (reply.to.r !== move.to.r || reply.to.c !== move.to.c) continue;
+        const capturer = after.board[reply.from.r][reply.from.c];
+        if (!capturer) continue;
+        const value = PIECE_VALUES[capturer.type];
+        if (value < bestValue) {
+            bestValue = value;
+            best = reply;
+        }
+    }
+    return best ? { move: best, value: bestValue, after } : null;
+}
+
+// True when the move puts the moved piece where the other side can take it with a
+// piece of lower value (a pawn takes a knight, a bishop takes a rook, and so on).
+// A capture that wins material (a bishop takes a queen) is not a sacrifice offer.
+function sacrificeOffer(state, move) {
+    const cap = temptingCapture(state, move);
+    if (!cap) return false;
+    const moved = cap.after.board[move.to.r][move.to.c];
+    const target = state.board[move.to.r][move.to.c];
+    const captured = target ? PIECE_VALUES[target.type] : (move.enPassant ? PIECE_VALUES.p : 0);
+    return cap.value < PIECE_VALUES[moved.type] && captured < PIECE_VALUES[moved.type];
+}
+
+// Label for one move in the analysis. `loss` is the score the mover gave up, in
+// centipawns (100 = one pawn). `extra` is optional and holds: before and after,
+// the mover's evaluation before and after the move; sacrifice, true for a
+// sacrifice offer; trapEval, the mover's evaluation after the other side takes
+// the offered piece.
+// Limits on loss: Excellent up to 20, Good up to 50, Inaccuracy up to 120,
+// Mistake up to 300, Blunder above 300.
+// Book: a known opening move with loss below 300.
+// Miss: the mover had a forced mate, or a winning game (at least +300), and the
+// move lets it go (no forced mate after, or the win falls under +100).
+// Brilliant: a sacrifice with loss up to 20 that keeps at least an equal game
+// (after at least -20), when the mover was not already clearly winning (under +500).
+// Tricky: a sacrifice that is not brilliant, with loss up to 50 and at least an
+// equal game, where the tempting capture of the offered piece is bad for the other
+// side (taking it leaves the mover at least 300 better than the move itself).
+const LABEL_EXCELLENT = 20;
+const LABEL_GOOD = 50;
+const LABEL_INACCURACY = 120;
+const LABEL_MISTAKE = 300;
+const LABEL_WIN = 300;
+const LABEL_WIN_GONE = 100;
+const LABEL_BRILLIANT_MAX_BEFORE = 500;
+const LABEL_TRAP_GAIN = 300;
+
+function moveLabel(loss, wasBest, inBook, extra) {
+    extra = extra || {};
+    const before = typeof extra.before === 'number' ? extra.before : 0;
+    const after = typeof extra.after === 'number' ? extra.after : 0;
+    if (inBook && loss < LABEL_MISTAKE) return 'Book';
+    if (!wasBest) {
+        const mateLimit = MATE_SCORE / 2;
+        const hadMate = before > mateLimit;
+        const hasMate = after > mateLimit;
+        if (hadMate && !hasMate && after > -mateLimit) return 'Miss';
+        if (!hadMate && before >= LABEL_WIN && after < LABEL_WIN_GONE && loss >= LABEL_INACCURACY) return 'Miss';
+    }
+    if (extra.sacrifice) {
+        if (loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
+        if (!wasBest && loss <= LABEL_GOOD && after >= -LABEL_GOOD &&
+            typeof extra.trapEval === 'number' && extra.trapEval >= after + LABEL_TRAP_GAIN) return 'Tricky';
+    }
     if (wasBest) return 'Best';
+    if (loss >= LABEL_MISTAKE) return 'Blunder';
+    if (loss >= LABEL_INACCURACY) return 'Mistake';
+    if (loss >= LABEL_GOOD) return 'Inaccuracy';
+    if (loss <= LABEL_EXCELLENT) return 'Excellent';
     return 'Good';
 }
 
@@ -1123,7 +1196,24 @@ function analyzeGame(moves, depth) {
         let loss = beforeForMover - afterForMover;
         if (!isFinite(loss) || loss < 0) loss = 0;
         if (loss > MATE_SCORE) loss = MATE_SCORE;
-        const label = moveLabel(loss, wasBest, inBook);
+
+        // A sacrifice offer: look at the position after the other side takes it.
+        const sacrifice = sacrificeOffer(s, legalMove);
+        let trapEval = null;
+        if (sacrifice) {
+            const cap = temptingCapture(s, legalMove);
+            if (cap) {
+                const trapState = childState(cap.after, applyMove(cap.after, cap.move));
+                if (legalMoves(trapState).length === 0) {
+                    trapEval = isKingInCheck(trapState.board, trapState.turn) ? -MATE_SCORE : 0;
+                } else {
+                    trapEval = searchBestMove(trapState, level).score;
+                }
+            }
+        }
+        const label = moveLabel(loss, wasBest, inBook, {
+            before: beforeForMover, after: afterForMover, sacrifice, trapEval
+        });
 
         const evalWhite = mover === 'w' ? afterForMover : -afterForMover;
         rows.push({ move: legalMove, san, evalWhite, loss, label });
@@ -1270,9 +1360,10 @@ if (typeof module !== 'undefined' && module.exports) {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
         legalMoves, makeMove, premoveLegalMoves, toSAN, getStatus, positionKey,
+        temptingCapture, sacrificeOffer,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN,
-        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget
+        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE
     };
 }

@@ -7,7 +7,8 @@ const {
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
-    premoveLegalMoves, engineClockBudget, isAttacked
+    premoveLegalMoves, engineClockBudget, isAttacked,
+    temptingCapture, sacrificeOffer, MATE_SCORE
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -504,7 +505,7 @@ assert.strictEqual(review[2].label, 'Blunder', 'g4 allows mate in one and should
 assert.ok(review[2].loss >= 300, 'g4 should lose a lot of score');
 assert.strictEqual(review[3].label, 'Best', 'Qh4# should be the best move');
 assert.ok(review[3].evalWhite < -90000, 'White is mated after Qh4#');
-assert.ok(review.every(r => ['Book', 'Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'].includes(r.label)));
+assert.ok(review.every(r => ['Book', 'Brilliant', 'Best', 'Excellent', 'Good', 'Tricky', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'].includes(r.label)));
 
 // ---- Draw rules, opening book and analysis label tests ----
 
@@ -640,11 +641,74 @@ assert.ok(clean.w > 90 && clean.b > 90, 'small changes should give high accuracy
 assert.strictEqual(moveLabel(10, false, true), 'Book');
 assert.strictEqual(moveLabel(110, false, true), 'Book');
 assert.strictEqual(moveLabel(400, false, true), 'Blunder');
-assert.strictEqual(moveLabel(10, false, false), 'Good');
+assert.strictEqual(moveLabel(10, false, false), 'Excellent');
+assert.strictEqual(moveLabel(30, false, false), 'Good');
 assert.strictEqual(moveLabel(60, false, false), 'Inaccuracy');
 assert.strictEqual(moveLabel(150, false, false), 'Mistake');
 assert.strictEqual(moveLabel(400, false, false), 'Blunder');
 assert.strictEqual(moveLabel(0, true, false), 'Best');
+assert.strictEqual(moveLabel(20, false, false), 'Excellent', '20 lost is still Excellent');
+assert.strictEqual(moveLabel(21, false, false), 'Good', '21 lost is Good');
+assert.strictEqual(moveLabel(50, false, false), 'Inaccuracy', '50 lost is Inaccuracy');
+assert.strictEqual(moveLabel(120, false, false), 'Mistake', '120 lost is Mistake');
+assert.strictEqual(moveLabel(300, false, false), 'Blunder', '300 lost is Blunder');
+
+// 62. Move labels: Miss, Brilliant, Tricky, and the sacrifice helpers.
+// Miss: a forced mate or a win was there and the move lets it go.
+assert.strictEqual(moveLabel(100000, false, false, { before: MATE_SCORE, after: 200 }), 'Miss', 'missed mate');
+assert.strictEqual(moveLabel(600, false, false, { before: 600, after: 0 }), 'Miss', 'missed win');
+assert.strictEqual(moveLabel(0, true, false, { before: MATE_SCORE, after: MATE_SCORE }), 'Best', 'kept mate is Best');
+assert.strictEqual(moveLabel(MATE_SCORE * 2, false, false, { before: MATE_SCORE, after: -MATE_SCORE }), 'Blunder', 'missed mate and got mated is a Blunder');
+assert.strictEqual(moveLabel(400, false, false, { before: 100, after: -300 }), 'Blunder', 'a loss from an equal game is a Blunder');
+assert.strictEqual(moveLabel(200, false, false, { before: 350, after: 150 }), 'Mistake', 'a win that stays a win is not a Miss');
+// Brilliant: a sound sacrifice when not already clearly winning.
+assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 100, sacrifice: true }), 'Brilliant');
+assert.strictEqual(moveLabel(15, false, false, { before: 80, after: 65, sacrifice: true }), 'Brilliant');
+assert.strictEqual(moveLabel(0, true, false, { before: 800, after: 800, sacrifice: true }), 'Best', 'no Brilliant when already winning by 8');
+assert.strictEqual(moveLabel(30, false, false, { before: 60, after: 30, sacrifice: true }), 'Good', 'a sacrifice that is not best or brilliant');
+assert.strictEqual(moveLabel(150, false, false, { before: 100, after: -50, sacrifice: true }), 'Mistake', 'a bad sacrifice is still a Mistake');
+// Tricky: a sacrifice where taking the offered piece is bad for the other side.
+assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 500 }), 'Tricky');
+assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 200 }), 'Good', 'not Tricky when the capture is not bad');
+assert.strictEqual(moveLabel(10, false, false, { before: 100, after: 90, sacrifice: true, trapEval: 600 }), 'Brilliant', 'Brilliant comes before Tricky');
+assert.strictEqual(moveLabel(30, true, false, { before: 100, after: 70, sacrifice: true, trapEval: 500 }), 'Best', 'the best move stays Best');
+assert.strictEqual(moveLabel(400, false, false, { before: 100, after: -300, sacrifice: true, trapEval: 900 }), 'Blunder', 'a trap that loses is still a Blunder');
+// Sacrifice helpers: a knight offered to a pawn.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][5] = { type: 'n', color: 'w' }; // knight f3
+s.board[2][7] = { type: 'p', color: 'b' }; // pawn h6 controls g5
+const ng5 = { from: { r: 5, c: 5 }, to: { r: 3, c: 6 } };
+const nh4 = { from: { r: 5, c: 5 }, to: { r: 4, c: 7 } };
+assert.strictEqual(sacrificeOffer(s, ng5), true, 'Ng5 offers the knight to the pawn on h6');
+const capG5 = temptingCapture(s, ng5);
+assert.ok(capG5 && capG5.move.from.r === 2 && capG5.move.from.c === 7 && capG5.move.to.r === 3 && capG5.move.to.c === 6, 'the tempting capture is h6xg5');
+assert.strictEqual(sacrificeOffer(s, nh4), false, 'Nh4 offers nothing');
+s.board[6][5] = { type: 'p', color: 'w' }; // pawn f2 also covers g3? no: covers e3 and g3
+s.board[5][6] = { type: 'p', color: 'w' }; // pawn g3 defends h4
+assert.strictEqual(sacrificeOffer(s, nh4), false, 'a defended knight is not a sacrifice when nothing can take it');
+// A queen offered to a pawn is a sacrifice; a queen trading with a queen is not.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[3][4] = { type: 'q', color: 'w' }; // queen e5
+s.board[3][5] = { type: 'p', color: 'b' }; // pawn f5 controls e4 and g4
+assert.strictEqual(sacrificeOffer(s, { from: { r: 3, c: 4 }, to: { r: 4, c: 4 } }), true, 'Qe5-e4 is a sacrifice to the pawn');
+// A piece left where the enemy king can take it is a sacrifice offer.
+s = emptyState('w');
+s.board[7][0] = { type: 'k', color: 'w' };
+s.board[0][7] = { type: 'k', color: 'b' }; // Black king h8
+s.board[2][6] = { type: 'q', color: 'w' }; // White queen g6
+assert.strictEqual(sacrificeOffer(s, { from: { r: 2, c: 6 }, to: { r: 1, c: 6 } }), true, 'Qg7, which the king can take, is a sacrifice offer');
+// A capture that wins material is not a sacrifice offer, even if a pawn can take.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][3] = { type: 'b', color: 'w' }; // White bishop d3
+s.board[3][1] = { type: 'r', color: 'b' }; // Black rook b5
+s.board[2][0] = { type: 'p', color: 'b' }; // Black pawn a6 controls b5
+assert.strictEqual(sacrificeOffer(s, { from: { r: 5, c: 3 }, to: { r: 3, c: 1 } }), false, 'Bxb5 (bishop takes rook) is not a sacrifice');
 
 // 51. Opening names come from the longest matching line.
 assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');
