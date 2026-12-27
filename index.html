@@ -31,31 +31,108 @@ body {
 }
 
 .app {
-    max-width: 980px;
+    max-width: 1120px;
     margin: 0 auto;
-    padding: 24px 16px 40px;
+    padding: 0 16px 40px;
     display: flex;
     flex-direction: column;
 }
 
-/* Desktop order: header, status, mode bar, tool bar, clocks, board, hint.
-   On a phone the order changes (see the 640px block) so the board comes first. */
-.header { order: 1; }
-.status-bar { order: 2; }
-.mode-bar { order: 3; }
-.tool-bar { order: 4; }
-.clock-bar { order: 5; }
-.game-area { order: 6; }
-.hint { order: 7; }
-
-.header h1 {
-    margin: 0 0 4px;
-    font-size: 2rem;
+[hidden] {
+    display: none !important;
 }
 
-.subtitle {
-    margin: 0 0 16px;
+/* Top bar with the tabs, like a chess website. */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    height: 58px;
+    margin: 0 -16px 20px;
+    padding: 0 16px;
+    background: #1b1f24;
+    border-bottom: 1px solid #30363d;
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    text-decoration: none;
+    font-size: 1.15rem;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+.brand-mark {
+    color: var(--accent);
+    font-size: 1.6rem;
+    line-height: 1;
+}
+
+.tabs {
+    display: flex;
+    align-items: stretch;
+    align-self: stretch;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.tab-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 14px;
+    background: transparent;
+    border: none;
+    border-radius: 6px 6px 0 0;
     color: var(--muted);
+    font-family: inherit;
+    font-size: 0.98rem;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.tab-btn:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.tab-btn.active {
+    color: var(--text);
+}
+
+.tab-btn.active::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 0;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--accent);
+}
+
+.tab-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+.board-section {
+    display: flex;
+    flex-direction: column;
 }
 
 .status-bar {
@@ -441,6 +518,19 @@ body.piece-dragging * {
     min-width: 220px;
 }
 
+/* Play shows the captured pieces and moves; Review shows the analysis. */
+.side-panel[data-view="play"] .review-only,
+.side-panel[data-view="review"] .play-only {
+    display: none;
+}
+
+.empty-text {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
 .panel-card {
     background: var(--panel-bg);
     border-radius: 8px;
@@ -479,9 +569,130 @@ body.piece-dragging * {
 }
 
 .hint {
-    margin-top: 20px;
+    margin: 16px 0 0;
     color: var(--muted);
     font-size: 0.9rem;
+    line-height: 1.55;
+}
+
+.help-text {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.9rem;
+    line-height: 1.6;
+}
+
+/* Review bar: Analyze game, depth and Import PGN. */
+.review-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 12px 16px;
+    background: var(--panel-bg);
+    border-radius: 8px;
+}
+
+.depth-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 0.9rem;
+}
+
+.review-bar-note {
+    flex: 1 1 200px;
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+
+.primary-btn {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #0d1117;
+    font-weight: 700;
+}
+
+.primary-btn:hover:not(:disabled) {
+    filter: brightness(1.1);
+}
+
+/* History tab: the full list. */
+.history-card-big {
+    padding: 16px 20px;
+}
+
+.history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+}
+
+.history-head h2 {
+    margin: 0;
+}
+
+.history-card-big .history-list {
+    max-height: none;
+}
+
+.history-card-big .history-row {
+    align-items: center;
+    padding: 10px 8px;
+    border-top: 1px solid #30363d;
+    border-radius: 0;
+    font-size: 0.95rem;
+}
+
+.history-card-big .history-row:hover {
+    background: #22272e;
+}
+
+/* Settings tab. */
+.settings-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+
+.settings-panel .panel-card {
+    padding: 14px 20px;
+}
+
+.setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-top: 1px solid #30363d;
+}
+
+.setting-row:first-of-type {
+    border-top: none;
+}
+
+.setting-name {
+    font-weight: 600;
+}
+
+.setting-desc {
+    margin: 2px 0 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.45;
+}
+
+.switch-btn {
+    min-width: 76px;
+}
+
+.switch-btn[aria-pressed="true"] {
+    border-color: var(--accent);
+    color: var(--accent);
 }
 
 /* Evaluation bar */
@@ -595,9 +806,8 @@ body.piece-dragging * {
 }
 
 .history-clear {
-    margin-top: 8px;
-    font-size: 0.8rem;
-    padding: 5px 10px;
+    font-size: 0.85rem;
+    padding: 6px 12px;
 }
 
 /* PGN import dialog */
@@ -803,6 +1013,7 @@ body.piece-dragging * {
     }
 
     .side-panel {
+        flex: 0 0 auto;
         width: 100%;
     }
 
@@ -814,27 +1025,62 @@ body.piece-dragging * {
 /* Phone layout: clocks and board first, then moves, then the controls. */
 @media (max-width: 640px) {
     .app {
-        padding: 10px 10px 24px;
+        padding: 0 10px 24px;
     }
 
     .app > * {
         min-width: 0;
     }
 
-    .header { order: 1; }
-    .status-bar { order: 2; }
-    .clock-bar { order: 3; }
-    .game-area { order: 4; }
-    .mode-bar { order: 5; }
-    .tool-bar { order: 6; }
-    .hint { order: 7; }
-
-    .header h1 {
-        font-size: 1.35rem;
+    .topbar {
+        gap: 6px;
+        height: 50px;
+        margin: 0 -10px 10px;
+        padding: 0 6px;
     }
 
-    .subtitle {
+    .brand {
+        padding: 0 6px;
+    }
+
+    .brand-mark {
+        font-size: 1.7rem;
+    }
+
+    .brand-name {
         display: none;
+    }
+
+    .tab-btn {
+        padding: 0 12px;
+        font-size: 0.95rem;
+    }
+
+    .review-bar {
+        gap: 8px;
+        padding: 10px;
+    }
+
+    .review-bar-note {
+        flex-basis: 100%;
+    }
+
+    .history-card-big {
+        padding: 10px 12px;
+    }
+
+    .history-card-big .history-row {
+        flex-wrap: wrap;
+        padding: 8px 6px;
+    }
+
+    .settings-panel .panel-card {
+        padding: 10px 12px;
+    }
+
+    .setting-row {
+        flex-wrap: wrap;
+        gap: 8px 12px;
     }
 
     .status-bar {
@@ -1003,11 +1249,20 @@ body.piece-dragging * {
 </head>
 <body>
     <main class="app">
-        <header class="header">
-            <h1>Browser Chess</h1>
-            <p class="subtitle">Two players, one screen. White moves first.</p>
+        <header class="topbar">
+            <a class="brand" href="#play" id="brandLink" aria-label="Browser Chess">
+                <span class="brand-mark" aria-hidden="true">♞</span>
+                <span class="brand-name">Browser Chess</span>
+            </a>
+            <nav class="tabs" role="tablist" aria-label="Sections">
+                <button class="tab-btn active" id="tab-play" role="tab" type="button" data-tab="play" aria-selected="true" aria-controls="boardSection playPanel">Play</button>
+                <button class="tab-btn" id="tab-review" role="tab" type="button" data-tab="review" aria-selected="false" aria-controls="boardSection reviewPanel" tabindex="-1">Review</button>
+                <button class="tab-btn" id="tab-history" role="tab" type="button" data-tab="history" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History</button>
+                <button class="tab-btn" id="tab-settings" role="tab" type="button" data-tab="settings" aria-selected="false" aria-controls="settingsPanel" tabindex="-1">Settings</button>
+            </nav>
         </header>
 
+        <div id="boardSection" class="board-section">
         <section class="status-bar">
             <div id="turnIndicator" class="turn-indicator" aria-live="polite">White to move</div>
             <div id="statusMessage" class="status-message" aria-live="polite"></div>
@@ -1034,27 +1289,25 @@ body.piece-dragging * {
                 <div id="board" class="board" role="grid" aria-label="Chess board"></div>
             </div>
 
-            <aside class="side-panel">
-                <div class="panel-card">
+            <aside class="side-panel" id="sidePanel" data-view="play">
+                <div class="panel-card play-only">
                     <h2>Captured pieces</h2>
                     <div class="captured-row"><span class="captured-label">White took:</span> <span id="capturedByWhite"></span></div>
                     <div class="captured-row"><span class="captured-label">Black took:</span> <span id="capturedByBlack"></span></div>
                 </div>
 
-                <div class="panel-card">
+                <div class="panel-card review-only" id="reviewEmpty">
+                    <h2>Game review</h2>
+                    <p class="empty-text">No analysis yet. Play a game to the end, or open one from History or a PGN file. Then click <strong>Analyze game</strong>.</p>
+                </div>
+
+                <div class="panel-card play-only">
                     <h2>Moves</h2>
                     <div id="openingName" class="opening-name"></div>
                     <ol id="moveList" class="move-list"></ol>
                 </div>
 
-                <div class="panel-card" id="historyCard">
-                    <h2>History</h2>
-                    <p id="historyStats" class="history-stats">No finished games yet.</p>
-                    <div id="historyList" class="history-list"></div>
-                    <button id="historyClearBtn" class="tool-btn history-clear" type="button" hidden>Clear history</button>
-                </div>
-
-                <div class="panel-card" id="analysisCard" hidden>
+                <div class="panel-card review-only" id="analysisCard" hidden>
                     <h2>Game analysis</h2>
                     <p id="analysisSummary" class="analysis-summary"></p>
                     <p id="analysisLine" class="analysis-line"></p>
@@ -1067,8 +1320,10 @@ body.piece-dragging * {
                 </div>
             </aside>
         </section>
+        </div>
 
-        <section class="mode-bar">
+        <section id="playPanel" class="tab-panel" role="tabpanel" aria-labelledby="tab-play">
+            <section class="mode-bar">
             <div class="mode-group">
                 <span class="mode-label">Mode</span>
                 <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
@@ -1091,19 +1346,87 @@ body.piece-dragging * {
             <button id="resignBtn" class="tool-btn" type="button">Resign</button>
             <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
             <button id="takebackBtn" class="tool-btn" type="button" disabled>Takeback</button>
-            <button id="analyzeBtn" class="tool-btn" type="button" disabled>Analyze game</button>
-            <select id="analysisDepthSelect" class="tool-select" title="Analysis depth. A lower depth is faster.">
-                <option value="10">Analysis depth: Fast (10)</option>
-                <option value="14" selected>Analysis depth: Normal (14)</option>
-                <option value="18">Analysis depth: Deep (18)</option>
-            </select>
-            <button id="importBtn" class="tool-btn" type="button">Import PGN</button>
-            <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
-            <button id="soundToggleBtn" class="tool-btn" type="button">Sound: On</button>
             <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle and a recapture. If your premove is not legal after the other side moves, it is dropped. A drag that is in progress stays when the other side moves, so you can keep holding the piece. Right-click the board to cancel a premove or a selection. The left and right arrow keys move a square cursor on the board; Enter or Space picks up the piece on that square or moves it, and Escape cancels. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text, and the Analysis depth list picks Fast (10), Normal (14) or Deep (18) for the review.</p>
+            <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. In two-player mode the board flips after each move. Use Resign, Offer draw or Takeback to change the game. Analyze game and Import PGN are on the Review tab. Finished games are listed on the History tab, and Settings is at the top.</p>
+        </section>
+
+        <section id="reviewPanel" class="tab-panel" role="tabpanel" aria-labelledby="tab-review" hidden>
+            <div class="review-bar">
+                <button id="analyzeBtn" class="tool-btn primary-btn" type="button" disabled>Analyze game</button>
+                <label class="depth-label">Depth
+                    <select id="analysisDepthSelect" class="tool-select" title="Analysis depth. A lower depth is faster.">
+                        <option value="10">Fast (10)</option>
+                        <option value="14" selected>Normal (14)</option>
+                        <option value="18">Deep (18)</option>
+                    </select>
+                </label>
+                <button id="importBtn" class="tool-btn" type="button">Import PGN</button>
+                <span class="review-bar-note">Analyze a finished game, then click a move to review it.</span>
+            </div>
+            <p class="hint">Analyze a finished game to see your accuracy, mistakes, misses and blunders. Click a move to see that position. Use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Import PGN loads a game from a PGN file or text. The analysis depth is on the bar above, or in Settings.</p>
+        </section>
+
+        <section id="historyPanel" class="tab-panel" role="tabpanel" aria-labelledby="tab-history" hidden>
+            <div class="panel-card history-card-big">
+                <div class="history-head">
+                    <h2>History</h2>
+                    <button id="historyClearBtn" class="tool-btn history-clear" type="button" hidden>Clear history</button>
+                </div>
+                <p id="historyStats" class="history-stats">No finished games yet.</p>
+                <div id="historyList" class="history-list"></div>
+            </div>
+        </section>
+
+        <section id="settingsPanel" class="tab-panel settings-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+            <div class="panel-card">
+                <h2>Game display</h2>
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-name">Evaluation bar</div>
+                        <div class="setting-desc">Shows the computer's score for the position. White is at the bottom.</div>
+                    </div>
+                    <button id="evalToggleBtn" class="tool-btn switch-btn" type="button" aria-pressed="true">On</button>
+                </div>
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-name">Sound</div>
+                        <div class="setting-desc">Plays a short sound for moves, captures, checks and game ends.</div>
+                    </div>
+                    <button id="soundToggleBtn" class="tool-btn switch-btn" type="button" aria-pressed="true">On</button>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <h2>Analysis</h2>
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-name">Default depth</div>
+                        <div class="setting-desc">A deeper analysis finds more, but takes longer. Fast is 10, Normal is 14 and Deep is 18.</div>
+                    </div>
+                    <select id="settingsDepthSelect" class="tool-select" title="Analysis depth. A lower depth is faster.">
+                        <option value="10">Fast (10)</option>
+                        <option value="14" selected>Normal (14)</option>
+                        <option value="18">Deep (18)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <h2>Saved data</h2>
+                <div class="setting-row">
+                    <div>
+                        <div class="setting-name">Saved game</div>
+                        <div class="setting-desc">Remove the saved game and start again with a new board.</div>
+                    </div>
+                    <button id="clearSavedBtn" class="tool-btn" type="button">Clear saved game</button>
+                </div>
+            </div>
+
+            <div class="panel-card">
+                <h2>How to play</h2>
+                <p class="help-text">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar switch and the Sound switch on the Settings tab turn those features on and off. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle and a recapture. If your premove is not legal after the other side moves, it is dropped. A drag that is in progress stays when the other side moves, so you can keep holding the piece. Right-click the board to cancel a premove or a selection. The left and right arrow keys move a square cursor on the board; Enter or Space picks up the piece on that square or moves it, and Escape cancels. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text, and the Analysis depth list picks Fast (10), Normal (14) or Deep (18) for the review.</p>
     </main>
 
     <script src="book.js"></script>
@@ -1125,6 +1448,7 @@ const capturedByWhiteEl = document.getElementById('capturedByWhite');
 const capturedByBlackEl = document.getElementById('capturedByBlack');
 
 let state = createInitialState();
+let activeTab = 'play';       // open tab: 'play', 'review', 'history' or 'settings'
 let selected = null;          // { r, c } or null
 let legalForSelected = [];    // legal moves for the selected piece
 let lastMove = null;          // { from, to } for highlighting
@@ -1213,6 +1537,17 @@ const historyListEl = document.getElementById('historyList');
 const historyClearBtn = document.getElementById('historyClearBtn');
 const importBtn = document.getElementById('importBtn');
 const analysisDepthSelect = document.getElementById('analysisDepthSelect');
+const sidePanelEl = document.getElementById('sidePanel');
+const boardSectionEl = document.getElementById('boardSection');
+const playPanelEl = document.getElementById('playPanel');
+const reviewPanelEl = document.getElementById('reviewPanel');
+const historyPanelEl = document.getElementById('historyPanel');
+const settingsPanelEl = document.getElementById('settingsPanel');
+const reviewEmptyEl = document.getElementById('reviewEmpty');
+const settingsDepthSelect = document.getElementById('settingsDepthSelect');
+const clearSavedBtn = document.getElementById('clearSavedBtn');
+const tabButtons = document.querySelectorAll('.tab-btn');
+const tabListEl = document.querySelector('.tabs');
 
 function opposite(color) {
     return color === 'w' ? 'b' : 'w';
@@ -1287,14 +1622,77 @@ window.addEventListener('keydown', () => { if (soundOn) ensureAudio(); }, { once
 // mode keeps the player's color at the bottom; analysis keeps White at the bottom
 // until the Flip Board button is used.
 function boardFlipped(shown) {
-    if (!analysisCardEl.hidden) return analysisFlipped;
+    if (inReview()) return analysisFlipped;
     if (mode === 'pvp') return shown.turn === 'b';
     return playerColor === 'b';
 }
 
-// True while the player may move pieces on the board in the analysis review.
+// True while a finished game is open on the Review tab. The player may then move
+// pieces freely on the board when an analysis is shown.
 function inReview() {
-    return !analysisCardEl.hidden;
+    return activeTab === 'review' && isGameOver();
+}
+
+// ---- Tabs: Play, Review, History and Settings ----
+const TABS = ['play', 'review', 'history', 'settings'];
+
+// Show the analysis card in the Review tab, or the "no analysis yet" card.
+function syncReviewCard() {
+    const review = activeTab === 'review';
+    const hasAnalysis = analyzing || analysisRows.length > 0;
+    analysisCardEl.hidden = !review || !hasAnalysis;
+    reviewEmptyEl.hidden = !review || hasAnalysis;
+}
+
+function tabFromHash() {
+    const name = (location.hash || '').replace('#', '').toLowerCase();
+    return TABS.includes(name) ? name : 'play';
+}
+
+// Show one tab and update the tab buttons, the address and the panels.
+function setTab(name, opts) {
+    opts = opts || {};
+    if (!TABS.includes(name)) name = 'play';
+    const changed = name !== activeTab;
+    if (changed) {
+        if (activeTab === 'review' && viewState) {
+            // Leaving Review: go back to the last position of the game.
+            viewState = null;
+            viewPly = -1;
+            analysisLine = [];
+            note = '';
+            if (isGameOver()) rebuildGame();
+            renderAnalysis();
+        }
+        activeTab = name;
+    }
+    if (!opts.fromHash && tabFromHash() !== name) {
+        // Keep the address in step, so the Back button and a refresh work.
+        if (history.pushState) history.pushState(null, '', '#' + name);
+        else location.hash = name;
+    }
+    updateTabUi();
+    if (activeTab === 'history') renderHistory();
+    if (changed) render();
+    updateButtons();
+    if (activeTab === 'play' || activeTab === 'review') updateEvalBar();
+}
+
+function updateTabUi() {
+    for (const btn of tabButtons) {
+        const on = btn.dataset.tab === activeTab;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        btn.tabIndex = on ? 0 : -1;
+    }
+    const onBoard = activeTab === 'play' || activeTab === 'review';
+    boardSectionEl.hidden = !onBoard;
+    playPanelEl.hidden = activeTab !== 'play';
+    reviewPanelEl.hidden = activeTab !== 'review';
+    historyPanelEl.hidden = activeTab !== 'history';
+    settingsPanelEl.hidden = activeTab !== 'settings';
+    sidePanelEl.dataset.view = activeTab === 'review' ? 'review' : 'play';
+    syncReviewCard();
 }
 
 // The position shown on the board: the analysis review position, or the game.
@@ -1579,6 +1977,8 @@ boardEl.addEventListener('contextmenu', e => {
 });
 
 function onSquareClick(r, c) {
+    // On the Review tab the board only reviews; game moves are made on the Play tab.
+    if (activeTab !== 'play' && !inReview()) return;
     if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
     const shown = activeState();
     const status = getStatus(shown);
@@ -1677,6 +2077,7 @@ function onBoardClick(e) {
 
 function onPiecePointerDown(e, r, c) {
     if (dragging || e.button !== 0) return;
+    if (activeTab !== 'play' && !inReview()) return;
     if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
     const shown = activeState();
     const status = getStatus(shown);
@@ -2227,7 +2628,7 @@ function clearGameState() {
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
     analysisLineEl.textContent = '';
-    analysisCardEl.hidden = true;
+    syncReviewCard();
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
 }
 
@@ -2473,7 +2874,8 @@ for (const input of sideInputs) {
 
 soundToggleBtn.addEventListener('click', () => {
     soundOn = !soundOn;
-    soundToggleBtn.textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+    saveSettings();
+    updateButtons();
 });
 
 resetBtn.addEventListener('click', startNewGame);
@@ -2557,7 +2959,11 @@ function updateButtons() {
     analyzeBtn.disabled = !over || thinking || gameMoves.length === 0 || analyzing;
     analyzeBtn.textContent = analyzing ? 'Analyzing...' : 'Analyze game';
     analysisDepthSelect.disabled = analyzing;
-    evalToggleBtn.textContent = 'Eval bar: ' + (showEval ? 'On' : 'Off');
+    evalToggleBtn.textContent = showEval ? 'On' : 'Off';
+    evalToggleBtn.setAttribute('aria-pressed', showEval ? 'true' : 'false');
+    soundToggleBtn.textContent = soundOn ? 'On' : 'Off';
+    soundToggleBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    if (settingsDepthSelect) settingsDepthSelect.disabled = analyzing;
     exportBtn.disabled = state.history.length === 0;
 }
 
@@ -2740,7 +3146,7 @@ function renderHistory() {
     if (pvpCount > 0) stats += 'Two players: White ' + whiteWins + ', Black ' + blackWins + ', draws ' + pvpDraws + '. ';
     if (accCount > 0) stats += 'Average accuracy: ' + (accSum / accCount).toFixed(1) + '%.';
     historyStatsEl.textContent = stats.trim();
-    for (const e of list.slice(0, 10)) {
+    for (const e of list) {
         const row = document.createElement('div');
         row.className = 'history-row';
         row.title = 'Open this game to review it';
@@ -2795,12 +3201,60 @@ function loadHistoryEntry(id) {
     note = 'Loaded a game from history. Click Analyze game to review it.';
     render();
     saveGame();
+    setTab('review');
 }
 
 historyClearBtn.addEventListener('click', () => {
     saveHistory([]);
     historyId = null;
     renderHistory();
+});
+
+// ---- Settings: eval bar, sound and analysis depth, saved in this browser ----
+
+const SETTINGS_KEY = 'browser-chess-settings-v1';
+
+function loadSettings() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (err) { data = null; }
+    if (data && typeof data === 'object') {
+        if (typeof data.eval === 'boolean') showEval = data.eval;
+        if (typeof data.sound === 'boolean') soundOn = data.sound;
+        if (data.depth !== undefined) applyDepth(data.depth, false);
+    }
+}
+
+function saveSettings() {
+    try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+            eval: showEval,
+            sound: soundOn,
+            depth: parseInt(analysisDepthSelect.value, 10) || 14
+        }));
+    } catch (err) {}
+}
+
+// Set the analysis depth in the Review tab and in Settings.
+function applyDepth(value, save) {
+    const depth = ['10', '14', '18'].includes(String(value)) ? String(value) : '14';
+    analysisDepthSelect.value = depth;
+    if (settingsDepthSelect) settingsDepthSelect.value = depth;
+    if (save) saveSettings();
+}
+
+analysisDepthSelect.addEventListener('change', () => applyDepth(analysisDepthSelect.value, true));
+if (settingsDepthSelect) settingsDepthSelect.addEventListener('change', () => applyDepth(settingsDepthSelect.value, true));
+
+// Clear the saved game and start again with a new board.
+if (clearSavedBtn) clearSavedBtn.addEventListener('click', () => {
+    try { localStorage.removeItem(SAVE_KEY); } catch (err) {}
+    startNewGame();
+    clearSavedBtn.textContent = 'Saved game cleared';
+    clearSavedBtn.disabled = true;
+    setTimeout(() => {
+        clearSavedBtn.textContent = 'Clear saved game';
+        clearSavedBtn.disabled = false;
+    }, 1800);
 });
 
 // Read PGN text and open the game. Returns true when a game was loaded.
@@ -3416,7 +3870,7 @@ function updateEvalBar() {
     // In the game analysis, show the evaluation that the analysis already found for
     // the position on the board: the starting position, a move position or the final
     // position. No new search is needed.
-    if (!analysisCardEl.hidden && !analyzing && analysisLine.length === 0 && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
+    if (analysisRows.length > 0 && !analyzing && analysisLine.length === 0 && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
         const ply = viewState ? viewPly : gameMoves.length;
         const cp = ply >= 0 && ply < analysisEvalsWhite.length ? analysisEvalsWhite[ply] : null;
         if (cp !== null && cp !== undefined) {
@@ -3435,7 +3889,7 @@ function updateEvalBar() {
             updateBestLineText();
             return;
         }
-    } else if (analysisCardEl.hidden) {
+    } else if (!inReview()) {
         analysisLineEl.textContent = '';
     }
     const shown = viewState || state;
@@ -3740,7 +4194,8 @@ analyzeBtn.addEventListener('click', () => {
     analysisFlipped = false;
     viewState = null;
     viewPly = -1;
-    analysisCardEl.hidden = false;
+    setTab('review');
+    syncReviewCard();
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = 'Analyzing with Stockfish (depth ' + depth + ')...';
     render();
@@ -3748,6 +4203,7 @@ analyzeBtn.addEventListener('click', () => {
     const finish = () => {
         sfAnalyzing = false;
         analyzing = false;
+        syncReviewCard();
         evalDone = false;
         evalKey = null;
         // Keep the accuracy for this game in the History list.
@@ -4001,7 +4457,7 @@ document.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (analysisRows.length === 0 || analysisCardEl.hidden || !isGameOver()) return;
+    if (analysisRows.length === 0 || !inReview() || !isGameOver()) return;
     if (thinking || pendingPromotion) return;
     if (document.querySelector('.promotion-overlay')) return;
     const step = e.key === 'ArrowLeft' ? -1 : 1;
@@ -4029,6 +4485,7 @@ document.addEventListener('keydown', e => {
 
 evalToggleBtn.addEventListener('click', () => {
     showEval = !showEval;
+    saveSettings();
     updateEvalBar();
     updateButtons();
 });
@@ -4041,7 +4498,7 @@ document.addEventListener('keydown', e => {
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || tag === 'BUTTON' || tag === 'A') return;
     if (e.target && e.target.isContentEditable) return;
     if (document.querySelector('.promotion-overlay')) return;
-    if (analysisRows.length > 0 && !analysisCardEl.hidden && isGameOver()) return; // review keys handle these
+    if (activeTab !== 'play') return; // the Review tab keys handle the arrows there
     if (e.key === 'Escape') {
         if (!kbdCursor && !selected && !premove) return;
         kbdCursor = null;
@@ -4071,8 +4528,43 @@ document.addEventListener('keydown', e => {
     render();
 });
 
+// Tabs: click, arrow keys, the brand link and the address hash.
+tabListEl.addEventListener('click', e => {
+    const btn = e.target.closest('.tab-btn');
+    if (!btn) return;
+    setTab(btn.dataset.tab);
+});
+tabListEl.addEventListener('keydown', e => {
+    const btn = e.target.closest('.tab-btn');
+    if (!btn) return;
+    const i = TABS.indexOf(btn.dataset.tab);
+    let next = -1;
+    if (e.key === 'ArrowRight') next = (i + 1) % TABS.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + TABS.length) % TABS.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = TABS.length - 1;
+    if (next < 0) return;
+    e.preventDefault();
+    setTab(TABS[next]);
+    for (const b of tabButtons) if (b.dataset.tab === TABS[next]) b.focus();
+});
+document.getElementById('brandLink').addEventListener('click', e => {
+    e.preventDefault();
+    setTab('play');
+});
+window.addEventListener('hashchange', () => {
+    const name = tabFromHash();
+    if (name !== activeTab) setTab(name, { fromHash: true });
+});
+window.addEventListener('popstate', () => {
+    const name = tabFromHash();
+    if (name !== activeTab) setTab(name, { fromHash: true });
+});
+
+loadSettings();
 renderHistory();
 if (!restoreSavedGame()) render();
+setTab(tabFromHash(), { fromHash: true });
     </script>
 </body>
 </html>
