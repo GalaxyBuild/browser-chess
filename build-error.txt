@@ -3,9 +3,9 @@
 + trap onfail ERR
 + '[' '!' -f parts/DONE ']'
 + for name in index.html chess.js README.md test.js
-+ gunzip
 + base64 -d
 + cat parts/index.html.00 parts/index.html.01 parts/index.html.02 parts/index.html.03 parts/index.html.04 parts/index.html.05 parts/index.html.06 parts/index.html.07 parts/index.html.08 parts/index.html.09 parts/index.html.10 parts/index.html.11
++ gunzip
 
 gzip: stdin: invalid compressed data--crc error
 
