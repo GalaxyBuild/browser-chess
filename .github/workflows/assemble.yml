@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.push.patch'
+      - '.push.readme'
 permissions:
   contents: write
 jobs:
@@ -13,7 +14,8 @@ jobs:
       - name: Apply patch
         run: |
           set -e
-          git apply --whitespace=nowarn .push.patch
+          git apply --whitespace=nowarn --include=index.html --include=chess.js --include=test.js .push.patch
+          git apply --whitespace=nowarn .push.readme
       - name: Check hashes
         run: |
           set -e
@@ -27,6 +29,6 @@ jobs:
           git config user.name "GalaxyBuild"
           git config user.email "GalaxyBuild@users.noreply.github.com"
           git add index.html chess.js test.js README.md
-          git rm -q .push.patch
+          git rm -q .push.patch .push.readme
           git commit -m "Keep held drags across moves, add premove castle and recapture, smooth piece drag and slide"
           git push
