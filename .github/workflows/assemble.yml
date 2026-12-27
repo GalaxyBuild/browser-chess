@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - '.push.patch'
+      - '.github/workflows/assemble.yml'
 permissions:
   contents: write
 jobs:
@@ -10,6 +11,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fix patch context
+        run: |
+          set -e
+          git checkout -- .github/workflows/assemble.yml
+          sed -i 's/checkmate, timeout, time out/checkmate, time out/' .push.patch
+          git diff --quiet .push.patch || git add .push.patch
       - name: Apply patch
         run: |
           set -e
