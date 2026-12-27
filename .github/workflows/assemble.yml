@@ -1,0 +1,58 @@
+name: Assemble big update
+on:
+  push:
+    paths:
+      - '.github/workflows/assemble.yml'
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble files and run tests
+        run: |
+          onfail() {
+            echo "build failed" > build-error.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add build-error.txt
+            git commit -m "Record build error" || true
+            git push || true
+          }
+          trap onfail ERR
+          for name in README.md test.js chess.js index.html; do
+            cat parts/$name.?? | gunzip > $name
+          done
+          rm -rf parts
+          node -e '
+const fs = require("fs");
+(async () => {
+  const letters = ["a", "b", "c", "d", "e"];
+  const map = new Map();
+  for (const f of letters) {
+    const t = await (await fetch("https://raw.githubusercontent.com/lichess-org/chess-openings/master/" + f + ".tsv")).text();
+    for (const line of t.split(/\r?\n/).slice(1)) {
+      if (!line.trim()) continue;
+      const p = line.split("\t");
+      const name = p[1], pgn = p[2];
+      if (!pgn) continue;
+      const sans = pgn.replace(/\d+\.(\.\.)?/g, " ").replace(/\s+/g, " ").trim();
+      if (sans && !map.has(sans)) map.set(sans, name);
+    }
+  }
+  let text = fs.readFileSync("book.js", "utf8");
+  const cut = text.indexOf("// Export for Node tests.");
+  if (cut >= 0) text = text.slice(0, cut);
+  let out = text.trimEnd() + "\n\n\n// Opening names by SAN move line, from the same lichess-org/chess-openings dataset (CC0).\n// The name of the longest matching prefix is shown for the game.\nconst OPENING_NAMES = {\n";
+  for (const [k, v] of map) out += "    " + JSON.stringify(k) + ": " + JSON.stringify(v) + ",\n";
+  out += "};\n\n// Export for Node tests.\nif (typeof module !== \"undefined\" && module.exports) {\n    module.exports = OPENING_BOOK;\n    module.exports.OPENING_NAMES = OPENING_NAMES;\n}\n";
+  fs.writeFileSync("book.js", out);
+})();
+'
+          node test.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add side choice, takeback, opening names, analysis board, sounds, Stockfish levels"
+          git push
