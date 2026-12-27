@@ -4,12 +4,12 @@ const assert = require('assert');
 // The rules, search and analysis live in chess.js.
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
-    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
+    LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores,
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN, parsePGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
     temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
-    MATE_SCORE, DRAW_OFFER_CP, computerThinkTime
+    MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -587,8 +587,8 @@ const qgd = analyzeGame(movesFromSAN(['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5
 assert.ok(qgd.every(r => r.label === 'Book'), 'Queen\'s Gambit Declined moves should be Book');
 assert.ok(OPENING_BOOK.length >= 2000, 'the opening book should have at least 2000 lines');
 
-// 44. computerOffersDraw: offers only when the position is really level, not when
-// either side has a win, even a small +2 or -2.
+// 44. computerOffersDraw: offers only in a calm, really level position where the
+// computer is not the side pressing for a win, like a human player.
 assert.strictEqual(computerOffersDraw(createInitialState()), true, 'computer should offer a draw in the equal start position');
 s = emptyState('w');
 s.board[7][7] = { type: 'k', color: 'w' };
@@ -600,17 +600,56 @@ s.board[7][7] = { type: 'k', color: 'w' };
 s.board[0][0] = { type: 'k', color: 'b' };
 s.board[4][3] = { type: 'q', color: 'w' }; // White is up a queen
 assert.strictEqual(computerOffersDraw(s), false, 'computer should not offer a draw when it is losing');
-// A supplied engine evaluation: half a pawn each way is level, +2 or -2 is not.
+// A supplied engine evaluation: the computer (Black here, White to move) may be
+// up to half a pawn worse and ask for a draw, but it does not offer while it is
+// ahead, even by a little: a human who is a bit better plays on. The player has
+// four good moves in `calm`, so the position is quiet.
 const start = createInitialState();
-assert.strictEqual(computerOffersDraw(start, 40), true, '+0.4 is level: offer');
-assert.strictEqual(computerOffersDraw(start, -40), true, '-0.4 is level: offer');
-assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP), true, '+0.5 is level: offer');
-assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP + 1), false, 'just over +0.5: no offer');
-assert.strictEqual(computerOffersDraw(start, 200), false, '+2 with a clear win: no offer');
-assert.strictEqual(computerOffersDraw(start, -200), false, '-2 with a clear win for Black: no offer');
-assert.strictEqual(computerOffersDraw(start, 800), false, '+8: no offer');
-assert.strictEqual(computerOffersDraw(start, MATE_SCORE - 10), false, 'a forced mate for White: no offer');
-assert.strictEqual(computerOffersDraw(start, -(MATE_SCORE - 10)), false, 'a forced mate for Black: no offer');
+const calm = { playerScores: [0, -10, -20, -30] };
+assert.strictEqual(computerOffersDraw(start, 40, calm), true, 'computer is 0.4 worse: it may ask for a draw');
+assert.strictEqual(computerOffersDraw(start, 30, calm), true, 'computer is 0.3 worse: offer');
+assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP, calm), true, 'computer is 0.5 worse: offer');
+assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP + 1, calm), false, 'more than 0.5 worse: no offer');
+assert.strictEqual(computerOffersDraw(start, 0, calm), true, 'dead level: offer');
+assert.strictEqual(computerOffersDraw(start, -40, calm), false, 'computer is 0.4 ahead: no offer, play on');
+assert.strictEqual(computerOffersDraw(start, 200, calm), false, '+2 with a clear win for White: no offer');
+assert.strictEqual(computerOffersDraw(start, -200, calm), false, '-2 with a clear win for Black: no offer');
+assert.strictEqual(computerOffersDraw(start, 800, calm), false, '+8: no offer');
+assert.strictEqual(computerOffersDraw(start, MATE_SCORE - 10, calm), false, 'a forced mate for White: no offer');
+assert.strictEqual(computerOffersDraw(start, -(MATE_SCORE - 10), calm), false, 'a forced mate for Black: no offer');
+// A drawing eval (0.0) that is scary for the player and safe for the computer: the
+// player has one or two good moves and the rest lose, so the computer plays on.
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [0, -200, -300, -400] }), false, 'only one good move for the player: no offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [10, 0, -120, -150] }), false, 'only two good moves for the player: no offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [10, 0, -20, -100] }), true, 'three good moves for the player: offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [0, -20, -45, -60] }), true, 'moves within half a pawn of the best move are safe: offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [0, -20, -20 - DRAW_OFFER_SAFE_MARGIN - 1, -60] }), false, 'a third move more than half a pawn worse: no offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [0, -10] }), true, 'the player has only two moves and both hold: offer');
+assert.strictEqual(computerOffersDraw(start, 0, { playerScores: [] }), true, 'an empty score list uses the built-in move scores');
+// The computer does not offer right after giving check, even at 0.0.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' }; // White king e1
+s.board[0][0] = { type: 'k', color: 'b' }; // Black king a8
+s.board[2][4] = { type: 'r', color: 'b' }; // Black rook e3 checks the White king
+assert.strictEqual(isKingInCheck(s.board, 'w'), true, 'White should be in check');
+assert.strictEqual(computerOffersDraw(s, 0, calm), false, 'no offer right after giving check');
+// playerMoveScores: best first, one score per engine line at most.
+const startScores = playerMoveScores(createInitialState(), { depth: 2, time: 500 });
+assert.strictEqual(startScores.length, DRAW_OFFER_LINES, 'playerMoveScores returns the best few moves');
+assert.ok(startScores.every((v, i) => typeof v === 'number' && (i === 0 || startScores[i - 1] >= v)), 'playerMoveScores is sorted best first');
+assert.ok(DRAW_OFFER_SAFE_MOVES >= 2, 'an offer needs more than one good move for the player');
+// A sharp position from a real opening: after 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nd4, the
+// built-in search finds only one good move for White (the player). Even at a 0.0
+// evaluation the computer (Black here) should not offer a draw there.
+const sharp = createInitialState();
+for (const san of ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nd4']) {
+    const legal = legalMoves(sharp);
+    makeMove(sharp, legal.find(m => toSAN(sharp, m, legal) === san));
+}
+const sharpScores = playerMoveScores(sharp, { depth: 3, time: 600 });
+const sharpBest = Math.max.apply(null, sharpScores);
+assert.ok(sharpBest - Math.min.apply(null, sharpScores) > DRAW_OFFER_SAFE_MARGIN, 'the best move should stand out in a sharp position');
+assert.strictEqual(computerOffersDraw(sharp, 0, { playerScores: sharpScores }), false, 'only one good move (built-in scores): no offer at 0.0');
 // Accepting a draw: with an engine evaluation the computer never accepts while it
 // is ahead, even by +0.2.
 assert.strictEqual(computerAcceptsDraw(start, 'b', 0), true, 'Black accepts at 0.0');

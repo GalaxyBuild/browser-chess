@@ -2795,7 +2795,34 @@ async function drawDecisionEval(shown) {
     return evaluatePosition(shown, { depth: 4, time: 900 });
 }
 
-// After the computer moves, it can offer a draw when the position is really level.
+// Information for the computer's draw offer: the evaluation of the position
+// (White's point of view) and the scores of the player's best moves (the player's
+// point of view, best first). A Stockfish MultiPV search fills both in when the
+// engine runs; the built-in search does so otherwise. The MultiPV search needs
+// the engine for itself, so the eval bar is stopped here and starts again when the
+// decision is made (see scheduleComputerDrawOffer).
+async function drawDecisionInfo(shown) {
+    const playerIsWhite = shown.turn === 'w';
+    if (stockfish || (!sfFailed && startStockfish())) {
+        sfQueue = sfQueue.filter(j => j.mode !== 'bar');
+        stopBarJob();
+        try {
+            const res = await sfEval(toFEN(shown), shown.turn, DRAW_DECISION_DEPTH, () => {}, { multipv: DRAW_OFFER_LINES });
+            if (res && typeof res.white === 'number') {
+                const lines = Array.isArray(res.lines) ? res.lines.filter(l => l && typeof l.white === 'number') : [];
+                const playerScores = lines.map(l => playerIsWhite ? l.white : -l.white).sort((a, b) => b - a);
+                return { white: res.white, playerScores };
+            }
+        } catch (err) {}
+    }
+    return {
+        white: evaluatePosition(shown, { depth: 4, time: 900 }),
+        playerScores: playerMoveScores(shown, { depth: 3, time: 500 })
+    };
+}
+
+// After the computer moves, it can offer a draw when the position is calm and
+// level and the computer is not the side pressing for a win (see computerOffersDraw).
 // It offers at most once per game and not before move 20.
 function scheduleComputerDrawOffer() {
     if (mode !== 'pvc' || computerOfferedDraw || state.fullmove < 20) return;
@@ -2812,12 +2839,19 @@ function scheduleComputerDrawOffer() {
             hashState(state) + ':' + state.turn === key && !thinking && !viewState &&
             !pendingPromotion && !extraResult && !isOverStatus(getStatus(state)) &&
             !document.querySelector('.promotion-overlay');
-        drawDecisionEval(shown).then(white => {
+        // The draw decision stops the eval bar for its MultiPV search; start it again.
+        const resumeEvalBar = () => {
+            if (!showEval || sfAnalyzing) return;
+            evalKey = null;
+            updateEvalBar();
+        };
+        drawDecisionInfo(shown).then(info => {
             if (!stillOk()) return;
-            if (!computerOffersDraw(shown, white)) return;
+            resumeEvalBar();
+            if (!computerOffersDraw(shown, info.white, info)) return;
             computerOfferedDraw = true;
             showComputerDrawOffer();
-        });
+        }).catch(() => { if (stillOk()) resumeEvalBar(); });
     }, 400);
 }
 
@@ -3419,6 +3453,7 @@ const SF_DEPTH = 30;          // the bar keeps searching up to this depth
 const SF_ANALYSIS_DEPTH = 14; // depth for the Analyze game review
 const SF_HASH_MB = 128;       // engine hash table size, for fewer repeated searches
 let sfSkill = null;           // current Skill Level option value in the engine
+let sfMultiPV = null;         // current MultiPV option value in the engine (1 = one line)
 let sfStoppedJob = null;      // bar job that was sent "stop" and still waits for its bestmove
 let sfStopTimer = null;       // watchdog: the engine did not answer "stop" in time
 const SF_STOP_TIMEOUT_MS = 800;
@@ -3561,7 +3596,9 @@ function onStockfishLine(line) {
     if (line === 'uciok') {
         stockfish.postMessage('setoption name Hash value ' + SF_HASH_MB);
         stockfish.postMessage('setoption name Skill Level value 20');
+        stockfish.postMessage('setoption name MultiPV value 1');
         sfSkill = 20;
+        sfMultiPV = 1;
         stockfish.postMessage('isready');
         return;
     }
@@ -3581,7 +3618,11 @@ function onStockfishLine(line) {
         }
         if (job) {
             const bestmove = line.split(/\s+/)[1] || null;
-            const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite, pv: job.lastPv || null };
+            // A MultiPV job also returns every line, with the evaluation of each move.
+            const lines = Array.isArray(job.lines) && job.lines.some(Boolean)
+                ? job.lines.filter(Boolean).map(l => ({ white: l.white, depth: l.depth, move: l.move }))
+                : null;
+            const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite, pv: job.lastPv || null, lines };
             if (job.mode === 'bar' && !sfQueue.some(j => j.mode === 'bar')) {
                 evalRunning = false;
                 evalDone = true;
@@ -3611,6 +3652,18 @@ function onStockfishLine(line) {
     // A principal variation (best line) makes the result more exact, so use it too.
     const pvMatch = line.match(/ pv (.+)$/);
     const pv = pvMatch ? pvMatch[1].trim().split(/\s+/) : null;
+    // A MultiPV search (the draw offer looks at the player's best moves) keeps
+    // every line; only line 1 moves the main result on.
+    if (job.multipv > 1) {
+        if (!Array.isArray(job.lines)) job.lines = [];
+        const multiMatch = line.match(/ multipv (\d+)/);
+        const multi = multiMatch ? +multiMatch[1] : 1;
+        const prev = job.lines[multi - 1];
+        if (!prev || depth >= prev.depth) {
+            job.lines[multi - 1] = { depth, white, move: pv && pv[0] ? pv[0] : null };
+        }
+        if (multi !== 1) return;
+    }
     const pvChanged = !!pv && (!job.lastPv || job.lastPv.join(' ') !== pv.join(' '));
     if (depth === job.shownDepth && white === job.lastWhite && !pvChanged) return;
     job.shownDepth = depth;
@@ -3642,6 +3695,12 @@ function sfStartNext() {
     if (skill !== sfSkill) {
         stockfish.postMessage('setoption name Skill Level value ' + skill);
         sfSkill = skill;
+    }
+    // MultiPV > 1 makes the engine report the best few moves of the side to move.
+    const multi = job.multipv && job.multipv > 1 ? job.multipv : 1;
+    if (multi !== sfMultiPV) {
+        stockfish.postMessage('setoption name MultiPV value ' + multi);
+        sfMultiPV = multi;
     }
     stockfish.postMessage('position fen ' + job.fen);
     let go = 'go depth ' + job.depth;
@@ -3738,12 +3797,15 @@ function stopStockfish() {
     stopBarJob();
 }
 
-// One engine search for the analysis. Resolves with { bestmove, white, depth }.
-function sfEval(fen, turn, depth, onUpdate) {
+// One engine search for the analysis. Resolves with { bestmove, white, depth, lines }.
+// opts.multipv > 1 also returns the best few moves of the side to move in `lines`.
+function sfEval(fen, turn, depth, onUpdate, opts) {
     return new Promise((resolve, reject) => {
         const job = {
             fen, turn, depth, mode: 'plain',
             skill: 20,
+            multipv: (opts && opts.multipv) || 1,
+            lines: [],
             shownDepth: 0,
             lastWhite: null,
             lastPv: null,

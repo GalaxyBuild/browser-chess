@@ -998,9 +998,32 @@ function evaluatePosition(state, level) {
     return state.turn === 'w' ? result.score : -result.score;
 }
 
-// A draw offer is only for a really level position: half a pawn either way.
-// A +2 position with a simple win is not level, so the computer does not offer there.
-const DRAW_OFFER_CP = 50;
+// A draw offer is only for a calm, really level position where the computer is not
+// the side pressing for a win.
+const DRAW_OFFER_CP = 50;            // the computer may be up to half a pawn worse and ask for a draw
+const DRAW_OFFER_SAFE_MARGIN = 50;   // a player move within half a pawn of the best move holds the draw
+const DRAW_OFFER_SAFE_MOVES = 3;     // the player needs this many drawing moves for a quiet position
+const DRAW_OFFER_LINES = 4;          // how many of the player's moves are looked at
+
+// Scores of the side to move's best moves, from that side's point of view and
+// best first. The draw offer uses this to count how many good moves the player
+// has. Each legal move is searched to `level.depth`, and the best few scores are
+// returned.
+function playerMoveScores(state, level) {
+    const moves = legalMoves(state);
+    if (moves.length === 0) return [];
+    const depth = (level && level.depth) || 3;
+    const ctx = createSearchContext((level && level.time) || 500);
+    const scores = [];
+    for (const move of moves) {
+        const child = childState(state, applyMove(state, move));
+        const score = -negamax(ctx, child, depth - 1, -INF, INF, 1);
+        if (ctx.stop) break;
+        scores.push(score);
+    }
+    scores.sort((a, b) => b - a);
+    return scores.slice(0, DRAW_OFFER_LINES);
+}
 
 // The computer accepts a draw when it is not ahead and declines when it is winning.
 // `color` is the computer's color (default Black, where White's evaluation 0 or more
@@ -1013,16 +1036,40 @@ function computerAcceptsDraw(state, color, evalWhite) {
     return (color === 'w' ? white <= 0 : white >= 0);
 }
 
-// The computer offers a draw only when the position is nearly equal: White's
-// evaluation within half a pawn each way, and no forced mate for either side.
+// The computer offers a draw only when it is not the side pressing for a win,
+// like a human player:
+// - It does not offer when it is ahead on the evaluation, even by a little: a
+//   player who is better plays on. It may be up to half a pawn worse and ask for
+//   a draw, and it never offers in a forced mate for either side.
+// - It does not offer right after giving check.
+// - The player must have several moves that hold the draw. When the player has
+//   one good move and the others lose, the position is scary for the player and
+//   safe for the computer, so the computer keeps playing: it has the practical
+//   winning chances and no risk. The same rule stops the offer when the computer
+//   has a big attack and the player must find the only defence.
+//
 // `evalWhite` is optional: a stronger evaluation from the caller (Stockfish)
-// replaces the built-in search, so a clear win like +2 is seen.
-function computerOffersDraw(state, evalWhite) {
+// replaces the built-in search. `info.playerScores` are the scores of the
+// player's best moves, from the player's point of view, best first. The caller
+// fills them in from a Stockfish MultiPV search; when they are absent (or empty),
+// playerMoveScores runs the built-in search instead.
+function computerOffersDraw(state, evalWhite, info) {
+    const computer = state.turn === 'w' ? 'b' : 'w'; // the computer has just moved
     const white = typeof evalWhite === 'number'
         ? evalWhite
         : evaluatePosition(state, { depth: 4, time: 900 });
     if (!isFinite(white) || Math.abs(white) > MATE_SCORE / 2) return false;
-    return white >= -DRAW_OFFER_CP && white <= DRAW_OFFER_CP;
+    const cp = computer === 'w' ? white : -white; // the computer's point of view
+    if (cp > 0 || cp < -DRAW_OFFER_CP) return false;
+    if (isKingInCheck(state.board, state.turn)) return false;
+    let playerScores = info && Array.isArray(info.playerScores)
+        ? info.playerScores.filter(s => typeof s === 'number' && isFinite(s))
+        : [];
+    if (playerScores.length === 0) playerScores = playerMoveScores(state, { depth: 3, time: 500 });
+    if (playerScores.length === 0) return false;
+    const best = Math.max.apply(null, playerScores);
+    const safe = playerScores.filter(s => best - s <= DRAW_OFFER_SAFE_MARGIN).length;
+    return safe >= Math.min(DRAW_OFFER_SAFE_MOVES, playerScores.length);
 }
 
 // In Node the opening book comes from book.js. In the browser, book.js defines OPENING_BOOK first.
@@ -1586,9 +1633,9 @@ if (typeof module !== 'undefined' && module.exports) {
         legalMoves, makeMove, premoveLegalMoves, toSAN, getStatus, positionKey,
         temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
-        evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
+        evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
-        DRAW_OFFER_CP, computerThinkTime
+        DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime
     };
 }
