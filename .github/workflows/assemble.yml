@@ -1,0 +1,33 @@
+name: Assemble accuracy update
+on:
+  push:
+    paths:
+      - '.github/workflows/assemble.yml'
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble files and run tests
+        run: |
+          onfail() {
+            echo "build failed" > build-error.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add build-error.txt
+            git commit -m "Record build error" || true
+            git push || true
+          }
+          trap onfail ERR
+          for name in index.html chess.js README.md test.js; do
+            cat parts/$name.?? | gunzip > $name
+          done
+          rm -rf parts
+          node test.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add accuracy for each player and Flip Board in analysis"
+          git push
