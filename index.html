@@ -34,7 +34,19 @@ body {
     max-width: 980px;
     margin: 0 auto;
     padding: 24px 16px 40px;
+    display: flex;
+    flex-direction: column;
 }
+
+/* Desktop order: header, status, mode bar, tool bar, clocks, board, hint.
+   On a phone the order changes (see the 640px block) so the board comes first. */
+.header { order: 1; }
+.status-bar { order: 2; }
+.mode-bar { order: 3; }
+.tool-bar { order: 4; }
+.clock-bar { order: 5; }
+.game-area { order: 6; }
+.hint { order: 7; }
 
 .header h1 {
     margin: 0 0 4px;
@@ -658,6 +670,190 @@ body.piece-dragging * {
         margin-left: 0;
     }
 }
+
+/* Phone layout: clocks and board first, then moves, then the controls. */
+@media (max-width: 640px) {
+    .app {
+        padding: 10px 10px 24px;
+    }
+
+    .app > * {
+        min-width: 0;
+    }
+
+    .header { order: 1; }
+    .status-bar { order: 2; }
+    .clock-bar { order: 3; }
+    .game-area { order: 4; }
+    .mode-bar { order: 5; }
+    .tool-bar { order: 6; }
+    .hint { order: 7; }
+
+    .header h1 {
+        font-size: 1.35rem;
+    }
+
+    .subtitle {
+        display: none;
+    }
+
+    .status-bar {
+        padding: 6px 10px;
+        gap: 10px;
+        margin-bottom: 8px;
+    }
+
+    .turn-indicator {
+        font-size: 1rem;
+    }
+
+    .status-message {
+        font-size: 0.85rem;
+    }
+
+    .reset-btn {
+        padding: 8px 14px;
+        min-height: 40px;
+        font-size: 0.95rem;
+    }
+
+    .clock-bar {
+        gap: 8px;
+        margin-bottom: 8px;
+    }
+
+    .clock-box {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 0;
+        padding: 5px 10px 6px;
+    }
+
+    .clock-name {
+        font-size: 0.78rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .clock-time {
+        font-size: 1.35rem;
+        line-height: 1.15;
+    }
+
+    .game-area {
+        gap: 10px;
+    }
+
+    .board-wrap {
+        gap: 6px;
+    }
+
+    .eval-bar {
+        flex: 0 0 24px;
+        width: 24px;
+    }
+
+    .eval-text {
+        font-size: 9px;
+    }
+
+    .piece {
+        font-size: clamp(22px, 7.4vw, 60px);
+    }
+
+    .side-panel {
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .panel-card {
+        padding: 10px 12px;
+    }
+
+    .panel-card h2 {
+        font-size: 0.85rem;
+    }
+
+    .captured-row {
+        font-size: 1.15rem;
+        min-height: 24px;
+    }
+
+    .move-list {
+        max-height: 180px;
+    }
+
+    .mode-bar {
+        padding: 10px 12px;
+        gap: 6px 12px;
+        margin-bottom: 8px;
+    }
+
+    .mode-group {
+        gap: 6px 12px;
+    }
+
+    .mode-bar label {
+        min-height: 36px;
+    }
+
+    .mode-bar input[type="radio"] {
+        width: 18px;
+        height: 18px;
+        margin: 0;
+    }
+
+    .tc-label {
+        flex: 1 1 100%;
+        gap: 8px;
+    }
+
+    #timeSelect {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        padding: 8px 10px;
+    }
+
+    #ratingSelect {
+        font-size: 16px;
+        padding: 8px 10px;
+    }
+
+    .tool-bar {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        padding: 10px;
+        margin-bottom: 8px;
+    }
+
+    .tool-btn {
+        min-height: 42px;
+        padding: 10px 6px;
+        font-size: 0.9rem;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .hint {
+        margin-top: 12px;
+        font-size: 0.82rem;
+    }
+
+    .promotion-dialog,
+    .draw-dialog,
+    .result-dialog {
+        max-width: calc(100vw - 24px);
+    }
+
+    .result-actions {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
     </style>
 </head>
 <body>
@@ -671,35 +867,6 @@ body.piece-dragging * {
             <div id="turnIndicator" class="turn-indicator">White to move</div>
             <div id="statusMessage" class="status-message"></div>
             <button id="resetBtn" class="reset-btn" type="button">New game</button>
-        </section>
-
-        <section class="mode-bar">
-            <div class="mode-group">
-                <span class="mode-label">Mode</span>
-                <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
-                <label><input type="radio" name="mode" value="pvc" /> Play computer</label>
-            </div>
-            <label class="tc-label">Time control
-                <select id="timeSelect"></select>
-            </label>
-            <div class="mode-group" id="sideGroup" hidden>
-                <span class="mode-label">Play as</span>
-                <label><input type="radio" name="side" value="w" checked /> White</label>
-                <label><input type="radio" name="side" value="b" /> Black</label>
-            </div>
-            <label class="rating-label">Computer rating
-                <select id="ratingSelect"></select>
-            </label>
-        </section>
-
-        <section class="tool-bar">
-            <button id="resignBtn" class="tool-btn" type="button">Resign</button>
-            <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
-            <button id="takebackBtn" class="tool-btn" type="button" disabled>Takeback</button>
-            <button id="analyzeBtn" class="tool-btn" type="button" disabled>Analyze game</button>
-            <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
-            <button id="soundToggleBtn" class="tool-btn" type="button">Sound: On</button>
-            <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
         <section class="clock-bar" id="clockBar" hidden>
@@ -747,6 +914,35 @@ body.piece-dragging * {
                     </div>
                 </div>
             </aside>
+        </section>
+
+        <section class="mode-bar">
+            <div class="mode-group">
+                <span class="mode-label">Mode</span>
+                <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
+                <label><input type="radio" name="mode" value="pvc" /> Play computer</label>
+            </div>
+            <label class="tc-label">Time control
+                <select id="timeSelect"></select>
+            </label>
+            <div class="mode-group" id="sideGroup" hidden>
+                <span class="mode-label">Play as</span>
+                <label><input type="radio" name="side" value="w" checked /> White</label>
+                <label><input type="radio" name="side" value="b" /> Black</label>
+            </div>
+            <label class="rating-label">Computer rating
+                <select id="ratingSelect"></select>
+            </label>
+        </section>
+
+        <section class="tool-bar">
+            <button id="resignBtn" class="tool-btn" type="button">Resign</button>
+            <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
+            <button id="takebackBtn" class="tool-btn" type="button" disabled>Takeback</button>
+            <button id="analyzeBtn" class="tool-btn" type="button" disabled>Analyze game</button>
+            <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
+            <button id="soundToggleBtn" class="tool-btn" type="button">Sound: On</button>
+            <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
         <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off.</p>
