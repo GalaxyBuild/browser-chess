@@ -496,7 +496,7 @@ assert.strictEqual(review[2].label, 'Blunder', 'g4 allows mate in one and should
 assert.ok(review[2].loss >= 300, 'g4 should lose a lot of score');
 assert.strictEqual(review[3].label, 'Best', 'Qh4# should be the best move');
 assert.ok(review[3].evalWhite < -90000, 'White is mated after Qh4#');
-assert.ok(review.every(r => ['Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'].includes(r.label)));
+assert.ok(review.every(r => ['Book', 'Best', 'Good', 'Inaccuracy', 'Mistake', 'Blunder'].includes(r.label)));
 
 // ---- Draw rules, opening book and analysis label tests ----
 
@@ -560,8 +560,8 @@ function movesFromSAN(sans) {
 }
 const italian = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'Nc6', 'Bc4']), 3);
 assert.deepStrictEqual(italian.map(r => r.label), ['Book', 'Book', 'Book', 'Book', 'Book'], 'Italian opening moves should be Book');
-const oddGame = analyzeGame(movesFromSAN(['a3']), 3);
-assert.notStrictEqual(oddGame[0].label, 'Book', 'a3 is not a book move');
+const oddGame = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'Qh4']), 3);
+assert.notStrictEqual(oddGame[5].label, 'Book', '3...Qh4 is not a book move');
 
 // 43. The book is larger and covers more openings (King's Indian, Caro-Kann, English, Bird).
 assert.ok(OPENING_BOOK.length >= 150, 'the opening book should have at least 150 lines');
@@ -571,6 +571,11 @@ const caro = analyzeGame(movesFromSAN(['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'N
 assert.ok(caro.every(r => r.label === 'Book'), 'Caro-Kann moves should be Book');
 const bird = analyzeGame(movesFromSAN(['f4', 'd5', 'Nf3', 'Nf6', 'e3', 'g6']), 3);
 assert.ok(bird.every(r => r.label === 'Book'), 'Bird opening moves should be Book');
+const petrov = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'Nf6', 'Nxe5', 'd6', 'Nf3', 'Nxe4', 'd4', 'd5', 'Bd3']), 3);
+assert.ok(petrov.every(r => r.label === 'Book'), 'Petrov Defence moves should be Book');
+const qgd = analyzeGame(movesFromSAN(['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5', 'Be7', 'e3', 'O-O', 'Nf3', 'h6', 'Bh4', 'b6']), 3);
+assert.ok(qgd.every(r => r.label === 'Book'), 'Queen\'s Gambit Declined moves should be Book');
+assert.ok(OPENING_BOOK.length >= 2000, 'the opening book should have at least 2000 lines');
 
 // 44. computerOffersDraw: offers when the position is nearly equal, not when either side is winning.
 assert.strictEqual(computerOffersDraw(createInitialState()), true, 'computer should offer a draw in the equal start position');

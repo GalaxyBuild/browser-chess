@@ -915,6 +915,17 @@ function isBookMove(sanMoves) {
     return BOOK_PREFIXES.has(sanMoves.join(' '));
 }
 
+// Label for one move in the analysis. A book move stays Book unless it loses a
+// lot of score (for example, a named line that walks into a mate).
+function moveLabel(loss, wasBest, inBook) {
+    if (inBook && loss < 300) return 'Book';
+    if (loss >= 300) return 'Blunder';
+    if (loss >= 120) return 'Mistake';
+    if (loss >= 50) return 'Inaccuracy';
+    if (wasBest) return 'Best';
+    return 'Good';
+}
+
 // Review a finished game. `moves` is the list of move objects that were played, in order.
 // Returns one row per move: { move, san, evalWhite, loss, label }.
 // evalWhite is the evaluation after the move in centipawns from White's point of view.
@@ -949,13 +960,7 @@ function analyzeGame(moves, depth) {
         let loss = beforeForMover - afterForMover;
         if (!isFinite(loss) || loss < 0) loss = 0;
         if (loss > MATE_SCORE) loss = MATE_SCORE;
-        let label;
-        if (inBook) label = 'Book';
-        else if (loss >= 300) label = 'Blunder';
-        else if (loss >= 120) label = 'Mistake';
-        else if (loss >= 50) label = 'Inaccuracy';
-        else if (wasBest) label = 'Best';
-        else label = 'Good';
+        const label = moveLabel(loss, wasBest, inBook);
 
         const evalWhite = mover === 'w' ? afterForMover : -afterForMover;
         rows.push({ move: legalMove, san, evalWhite, loss, label });
@@ -1036,7 +1041,7 @@ if (typeof module !== 'undefined' && module.exports) {
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
         legalMoves, makeMove, toSAN, getStatus, positionKey,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
-        evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, sameMove, hashState,
+        evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, sameMove, hashState,
         OPENING_BOOK, isBookMove, toPGN
     };
 }

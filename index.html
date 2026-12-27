@@ -1135,6 +1135,7 @@ function startNewGame() {
     gameMoves = [];
     viewState = null;
     viewPly = -1;
+    cancelAnalysis();
     pauseEval();
     evalKey = null;
     evalDone = false;
@@ -1278,7 +1279,8 @@ function updateButtons() {
     const busy = over || thinking || !!viewState || !!pendingPromotion;
     resignBtn.disabled = busy;
     drawBtn.disabled = busy;
-    analyzeBtn.disabled = !over || thinking || gameMoves.length === 0;
+    analyzeBtn.disabled = !over || thinking || gameMoves.length === 0 || analyzing;
+    analyzeBtn.textContent = analyzing ? 'Analyzing...' : 'Analyze game';
     evalToggleBtn.textContent = 'Eval bar: ' + (showEval ? 'On' : 'Off');
     exportBtn.disabled = state.history.length === 0;
 }
@@ -1343,43 +1345,102 @@ function toFEN(s) {
     return placement + ' ' + s.turn + ' ' + castling + ' ' + ep + ' ' + (s.halfmove || 0) + ' ' + (s.fullmove || 1);
 }
 
-// Stockfish worker state.
+// Stockfish engine state. The engine runs in a web worker. On a page served by a web
+// server the worker loads stockfish-nnue-16-single.js. When the page is opened as a
+// local file, the browser blocks that worker, so the page loads stockfish-local.js
+// (the engine and the wasm file packed into one script) and starts the worker from a
+// blob URL instead. If the engine cannot start, the built-in search is used.
 let stockfish = null;   // Worker, or null
 let sfStarted = false;  // true once the worker is created or has failed
-let sfFailed = false;   // true when the worker cannot run (for example, a local file page)
+let sfFailed = false;   // true when the engine cannot run
 let sfReady = false;    // true after the engine answers "readyok"
-let sfTurn = 'w';       // side to move in the running search
-let sfSearching = false;
-let sfPending = null;   // { fen, turn } for the next search
+let sfQueue = [];       // jobs waiting for the engine
+let sfCurrent = null;   // job being searched now
+let sfAnalyzing = false; // true while Analyze game uses the engine
+let sfReadyTimer = null;
 
-const SF_DEPTH = 22;    // the bar keeps searching up to this depth
+const SF_DEPTH = 22;          // the bar keeps searching up to this depth
+const SF_ANALYSIS_DEPTH = 14; // depth for the Analyze game review
+
+// UCI text for a move, for example "e2e4" or "e7e8q".
+function uciOf(move) {
+    return FILES[move.from.c] + (8 - move.from.r) + FILES[move.to.c] + (8 - move.to.r) + (move.promotion || '');
+}
+
+// Start the engine worker from the bundled engine, for local files.
+function createLocalWorker() {
+    const local = window.STOCKFISH_LOCAL;
+    if (!local) return null;
+    const prelude = 'self.__SF_WASM_B64=' + JSON.stringify(local.wasm) + ';' +
+        'const __sfWasm=function(){const bin=atob(self.__SF_WASM_B64);const bytes=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);return bytes;};' +
+        'const __sfFetch=self.fetch.bind(self);' +
+        'self.fetch=function(url,opts){if(typeof url==="string"&&url.indexOf(".wasm")>=0){return Promise.resolve(new Response(__sfWasm(),{status:200,headers:{"Content-Type":"application/wasm"}}));}return __sfFetch(url,opts);};';
+    const url = URL.createObjectURL(new Blob([prelude, local.engine], { type: 'text/javascript' }));
+    try {
+        return new Worker(url);
+    } catch (err) {
+        return null;
+    }
+}
+
+function attachWorker(worker) {
+    stockfish = worker;
+    worker.onmessage = e => onStockfishLine(String(e.data));
+    worker.onerror = () => sfFail();
+    worker.postMessage('uci');
+    sfReadyTimer = setTimeout(() => {
+        if (!sfReady) sfFail();
+    }, 15000);
+}
 
 function startStockfish() {
     if (sfStarted) return !sfFailed;
     sfStarted = true;
-    let worker;
+    if (location.protocol === 'file:') {
+        const script = document.createElement('script');
+        script.src = 'stockfish-local.js';
+        script.onload = () => {
+            const worker = createLocalWorker();
+            if (worker) attachWorker(worker);
+            else sfFail();
+        };
+        script.onerror = sfFail;
+        document.head.appendChild(script);
+        return true;
+    }
+    let worker = null;
     try {
         worker = new Worker('stockfish-nnue-16-single.js');
     } catch (err) {
-        sfFailed = true;
+        worker = null;
+    }
+    if (!worker) {
+        sfFail();
         return false;
     }
-    stockfish = worker;
-    worker.onmessage = e => onStockfishLine(String(e.data));
-    worker.onerror = () => {
-        // The engine did not load. Use the built-in search for the bar.
-        sfFailed = true;
-        sfReady = false;
-        sfSearching = false;
-        sfPending = null;
-        stockfish = null;
-        try { worker.terminate(); } catch (err) {}
-        evalRunning = false;
-        evalDone = false;
-        if (showEval && !thinking) startEval(viewState || state);
-    };
-    worker.postMessage('uci');
+    attachWorker(worker);
     return true;
+}
+
+// The engine stopped or could not start. Fail the waiting jobs and use the built-in search.
+function sfFail() {
+    if (sfFailed) return;
+    sfFailed = true;
+    sfReady = false;
+    if (sfReadyTimer) { clearTimeout(sfReadyTimer); sfReadyTimer = null; }
+    const old = stockfish;
+    stockfish = null;
+    if (old) { try { old.terminate(); } catch (err) {} }
+    const current = sfCurrent;
+    const queue = sfQueue;
+    sfCurrent = null;
+    sfQueue = [];
+    const error = new Error('Stockfish stopped');
+    if (current && current.fail) current.fail(error);
+    for (const job of queue) if (job.fail) job.fail(error);
+    evalRunning = false;
+    evalDone = false;
+    if (showEval && !thinking && !sfAnalyzing) startEval(viewState || state);
 }
 
 function onStockfishLine(line) {
@@ -1391,75 +1452,121 @@ function onStockfishLine(line) {
     }
     if (line === 'readyok') {
         sfReady = true;
-        const want = sfPending;
-        sfPending = null;
-        if (want) sendStockfishSearch(want.fen, want.turn);
+        if (sfReadyTimer) { clearTimeout(sfReadyTimer); sfReadyTimer = null; }
+        sfStartNext();
         return;
     }
     if (line.startsWith('bestmove')) {
-        if (!sfSearching) return;
-        sfSearching = false;
-        if (sfPending) {
-            // A new position waited for this search to stop. Start it now.
-            const want = sfPending;
-            sfPending = null;
-            sendStockfishSearch(want.fen, want.turn);
-        } else {
-            evalRunning = false;
-            evalDone = true;
+        const job = sfCurrent;
+        sfCurrent = null;
+        if (job) {
+            const bestmove = line.split(/\s+/)[1] || null;
+            const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite };
+            if (job.mode === 'bar' && !sfQueue.some(j => j.mode === 'bar')) {
+                evalRunning = false;
+                evalDone = true;
+            }
+            if (job.done) job.done(result);
         }
+        sfStartNext();
         return;
     }
-    if (!line.startsWith('info ') || !sfSearching) return;
+    if (!line.startsWith('info ')) return;
+    const job = sfCurrent;
+    if (!job || job.cancelled) return;
     if (line.indexOf(' lowerbound') >= 0 || line.indexOf(' upperbound') >= 0) return;
     const depthMatch = line.match(/ depth (\d+)/);
     const scoreMatch = line.match(/ score (cp|mate) (-?\d+)/);
     if (!depthMatch || !scoreMatch) return;
     const depth = +depthMatch[1];
-    if (depth <= evalShownDepth) return;
+    if (depth <= job.shownDepth) return;
     const value = +scoreMatch[2];
-    let white;
+    let side;
     if (scoreMatch[1] === 'mate') {
-        const forSide = value > 0 ? MATE_SCORE - Math.abs(value) * 10 : -(MATE_SCORE - Math.abs(value) * 10);
-        white = sfTurn === 'w' ? forSide : -forSide;
+        side = value > 0 ? MATE_SCORE - Math.abs(value) * 10 : -(MATE_SCORE - Math.abs(value) * 10);
     } else {
-        white = sfTurn === 'w' ? value : -value;
+        side = value;
     }
-    evalShownDepth = depth;
-    evalShownScore = white;
-    paintEvalBar(white);
-    if (depth >= SF_DEPTH) stockfish.postMessage('stop');
+    const white = job.turn === 'w' ? side : -side;
+    job.shownDepth = depth;
+    job.lastWhite = white;
+    if (job.mode === 'bar') {
+        evalShownDepth = depth;
+        evalShownScore = white;
+        paintEvalBar(white);
+        if (depth >= job.depth && !job.stopSent) {
+            job.stopSent = true;
+            stockfish.postMessage('stop');
+        }
+    } else if (job.onUpdate) {
+        job.onUpdate(white, depth);
+    }
 }
 
-function sendStockfishSearch(fen, turn) {
-    if (!stockfish || !sfReady) return;
-    sfSearching = true;
-    sfTurn = turn;
-    evalShownDepth = 0;
+function sfStartNext() {
+    if (sfCurrent || !sfReady || !stockfish) return;
+    const job = sfQueue.shift();
+    if (!job) return;
+    sfCurrent = job;
+    job.stopSent = false;
+    stockfish.postMessage('position fen ' + job.fen);
+    stockfish.postMessage('go depth ' + job.depth);
+}
+
+// Ask the engine for the evaluation of a position on the board. If a search is
+// running, stop it first, so the new position starts right away.
+function requestStockfish(shown) {
+    const job = {
+        fen: toFEN(shown),
+        turn: shown.turn,
+        depth: SF_DEPTH,
+        mode: 'bar',
+        shownDepth: 0,
+        lastWhite: 0,
+        cancelled: false,
+        stopSent: false
+    };
+    sfQueue = sfQueue.filter(j => j.mode !== 'bar');
+    sfQueue.push(job);
     evalRunning = true;
     evalDone = false;
-    stockfish.postMessage('position fen ' + fen);
-    stockfish.postMessage('go depth ' + SF_DEPTH);
-}
-
-// Ask the engine for the evaluation of a position. If a search is running, stop it first.
-function requestStockfish(shown) {
-    const req = { fen: toFEN(shown), turn: shown.turn };
-    if (!stockfish || !sfReady) {
-        sfPending = req;
-        return;
+    if (sfCurrent && sfCurrent.mode === 'bar') {
+        sfCurrent.cancelled = true;
+        if (!sfCurrent.stopSent) {
+            sfCurrent.stopSent = true;
+            stockfish.postMessage('stop');
+        }
     }
-    if (sfSearching) {
-        stockfish.postMessage('stop');
-        sfPending = req;
-        return;
-    }
-    sendStockfishSearch(req.fen, req.turn);
+    sfStartNext();
 }
 
 function stopStockfish() {
-    sfPending = null;
-    if (stockfish && sfReady && sfSearching) stockfish.postMessage('stop');
+    sfQueue = sfQueue.filter(j => j.mode !== 'bar');
+    if (sfCurrent && sfCurrent.mode === 'bar') {
+        sfCurrent.cancelled = true;
+        if (!sfCurrent.stopSent) {
+            sfCurrent.stopSent = true;
+            stockfish.postMessage('stop');
+        }
+    }
+}
+
+// One engine search for the analysis. Resolves with { bestmove, white, depth }.
+function sfEval(fen, turn, depth, onUpdate) {
+    return new Promise((resolve, reject) => {
+        const job = {
+            fen, turn, depth, mode: 'plain',
+            shownDepth: 0,
+            lastWhite: null,
+            cancelled: false,
+            stopSent: false,
+            onUpdate,
+            done: resolve,
+            fail: reject
+        };
+        sfQueue.push(job);
+        sfStartNext();
+    });
 }
 
 // Search stages for the built-in eval bar, used when Stockfish cannot run.
@@ -1556,9 +1663,9 @@ function updateEvalBar() {
         evalStage = 0;
         evalShownDepth = 0;
     }
-    if (thinking) {
+    if (thinking || sfAnalyzing) {
         pauseEval();
-        stopStockfish();
+        if (thinking) stopStockfish();
         evalBarEl.dataset.depth = String(evalShownDepth);
         return;
     }
@@ -1655,12 +1762,139 @@ function showDrawOfferDialog() {
 }
 
 let analysisRows = [];
+let analyzing = false;     // true while Stockfish analyzes the game
+let analysisToken = 0;     // guards against a stale analysis
+let analysisEngine = '';   // 'Stockfish' when the engine rated the game
+
+// Stop a running Stockfish analysis, for example when a new game starts.
+function cancelAnalysis() {
+    analysisToken++;
+    analyzing = false;
+    if (sfAnalyzing) {
+        sfAnalyzing = false;
+        sfQueue = sfQueue.filter(j => j.mode !== 'plain');
+        if (sfCurrent && sfCurrent.mode === 'plain') {
+            sfCurrent.cancelled = true;
+            if (!sfCurrent.stopSent) {
+                sfCurrent.stopSent = true;
+                stockfish.postMessage('stop');
+            }
+        }
+    }
+}
+
+// Review a finished game with Stockfish. Every position of the game is searched
+// once. Returns rows like analyzeGame: { move, san, evalWhite, loss, label }.
+async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
+    const states = [createInitialState()];
+    const sans = [];
+    const playedMoves = [];
+    for (const move of moves) {
+        const s = states[states.length - 1];
+        const legal = legalMoves(s);
+        const legalMove = legal.find(m => sameMove(m, move));
+        if (!legalMove) break;
+        sans.push(toSAN(s, legalMove, legal));
+        playedMoves.push(legalMove);
+        states.push(childState(s, applyMove(s, legalMove)));
+    }
+    const total = playedMoves.length;
+    if (total === 0) return [];
+    const evals = new Array(total + 1).fill(null);
+    for (let i = 0; i <= total; i++) {
+        if (isCancelled()) throw new Error('cancelled');
+        const s = states[i];
+        if (legalMoves(s).length === 0) {
+            const mate = getStatus(s) === 'checkmate';
+            evals[i] = {
+                terminal: true,
+                white: mate ? (s.turn === 'w' ? -MATE_SCORE : MATE_SCORE) : 0,
+                side: mate ? (s.turn === 'w' ? -MATE_SCORE : MATE_SCORE) : 0,
+                best: null
+            };
+        } else {
+            const res = await sfEval(toFEN(s), s.turn, SF_ANALYSIS_DEPTH, (white, depth) => {
+                if (onProgress) onProgress(i, total + 1, depth);
+            });
+            if (isCancelled()) throw new Error('cancelled');
+            const white = res.white == null ? 0 : res.white;
+            evals[i] = {
+                terminal: false,
+                white,
+                side: s.turn === 'w' ? white : -white,
+                best: res.bestmove
+            };
+        }
+        if (onProgress) onProgress(i + 1, total + 1, 0);
+    }
+    const rows = [];
+    const playedSans = [];
+    for (let i = 0; i < total; i++) {
+        const s = states[i];
+        const mover = s.turn;
+        const san = sans[i];
+        playedSans.push(san);
+        const inBook = isBookMove(playedSans);
+        const before = evals[i];
+        const after = evals[i + 1];
+        const beforeForMover = before.side;
+        const afterForMover = mover === 'w' ? after.white : -after.white;
+        let loss = beforeForMover - afterForMover;
+        if (!isFinite(loss) || loss < 0) loss = 0;
+        if (loss > MATE_SCORE) loss = MATE_SCORE;
+        const wasBest = !!before.best && before.best === uciOf(playedMoves[i]);
+        const label = moveLabel(loss, wasBest, inBook);
+        rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label });
+    }
+    return rows;
+}
 
 analyzeBtn.addEventListener('click', () => {
-    if (!isGameOver() || thinking) return;
-    analysisRows = analyzeGame(gameMoves, 3);
+    if (!isGameOver() || thinking || analyzing) return;
+    const token = ++analysisToken;
+    const moves = gameMoves.slice();
+    analyzing = true;
+    analysisRows = [];
+    analysisEngine = '';
     analysisCardEl.hidden = false;
-    renderAnalysis();
+    analysisListEl.innerHTML = '';
+    analysisSummaryEl.textContent = 'Analyzing with Stockfish...';
+    updateButtons();
+    if (stockfish || (!sfFailed && startStockfish())) {
+        sfAnalyzing = true;
+        pauseEval();
+        stopStockfish();
+        analyzeGameWithStockfish(
+            moves,
+            (done, total) => {
+                if (token !== analysisToken) return;
+                analysisSummaryEl.textContent = `Analyzing with Stockfish... position ${Math.min(done + 1, total)} of ${total}.`;
+            },
+            () => token !== analysisToken
+        ).then(rows => {
+            if (token !== analysisToken) return;
+            analysisRows = rows;
+            analysisEngine = 'Stockfish';
+        }).catch(() => {
+            if (token !== analysisToken) return;
+            // Stockfish stopped: rate the game with the built-in search.
+            analysisRows = analyzeGame(moves, 3);
+            analysisEngine = '';
+        }).then(() => {
+            if (token !== analysisToken) return;
+            sfAnalyzing = false;
+            analyzing = false;
+            evalDone = false;
+            renderAnalysis();
+            updateEvalBar();
+            updateButtons();
+        });
+    } else {
+        analysisRows = analyzeGame(moves, 3);
+        analyzing = false;
+        renderAnalysis();
+        updateButtons();
+    }
 });
 
 function renderAnalysis() {
@@ -1702,7 +1936,7 @@ function renderAnalysis() {
             `${plural(c.inaccuracy, 'inaccuracy', 'inaccuracies')}, ` +
             `${plural(c.book, 'book move', 'book moves')}`;
     };
-    analysisSummaryEl.textContent = part('w') + '. ' + part('b') + '. Click a move to see that position.';
+    analysisSummaryEl.textContent = part('w') + '. ' + part('b') + '. ' + (analysisEngine ? 'Analyzed with ' + analysisEngine + '. ' : '') + 'Click a move to see that position.';
 }
 
 // Replay the game up to `plies` moves and show that position on the board.
