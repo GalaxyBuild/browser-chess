@@ -370,6 +370,27 @@ function legalMoves(state, color) {
     return result;
 }
 
+// Premove targets for the side that is not to move: the move rules are applied
+// as if the other side had passed the turn. The caller checks the premove
+// against the real position when the turn comes. Moves onto the enemy king are
+// left out, because the enemy king moves out of check on its own turn.
+function premoveLegalMoves(state) {
+    const moveColor = state.turn === 'w' ? 'b' : 'w';
+    const pseudo = {
+        board: state.board,
+        turn: moveColor,
+        castling: state.castling,
+        enPassant: null,
+        halfmove: state.halfmove,
+        fullmove: state.fullmove,
+        history: state.history
+    };
+    return legalMoves(pseudo).filter(m => {
+        const target = state.board[m.to.r][m.to.c];
+        return !(target && target.type === 'k');
+    });
+}
+
 // Make a move and update the game state. Returns false if the move is not legal.
 function makeMove(state, move) {
     const legal = legalMoves(state, state.turn);
@@ -391,6 +412,20 @@ function makeMove(state, move) {
     if (!state.keys) state.keys = [];
     state.keys.push(positionKey(state));
     return true;
+}
+
+// Time (ms) the engine may think on one move in a game with a clock.
+// movetime is the level's own limit, remaining the engine's time left in ms
+// and inc the increment in ms. The engine spends a small part of what is left,
+// plus most of the increment when there is one, and keeps a reserve for the
+// time between the end of its search and the moment the move lands.
+const ENGINE_MOVE_RESERVE_MS = 120;
+function engineClockBudget(movetime, remaining, inc) {
+    const avail = Math.max(0, remaining - ENGINE_MOVE_RESERVE_MS);
+    if (avail <= 0) return 10;
+    let budget = avail * 0.05 + Math.max(0, inc) * 0.75;
+    budget = Math.min(budget, avail * 0.5, movetime);
+    return Math.min(avail, Math.max(10, Math.round(budget)));
 }
 
 const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
@@ -1207,10 +1242,10 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
-        legalMoves, makeMove, toSAN, getStatus, positionKey,
+        legalMoves, makeMove, premoveLegalMoves, toSAN, getStatus, positionKey,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN,
-        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo
+        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget
     };
 }

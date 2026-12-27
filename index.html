@@ -268,6 +268,10 @@ body {
     background-color: var(--check);
 }
 
+.square.premove {
+    box-shadow: inset 0 0 0 4px #42a5f5;
+}
+
 .square .coord {
     position: absolute;
     font-size: 10px;
@@ -945,7 +949,7 @@ body.piece-dragging * {
             <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. Right-click the board to cancel a premove or a selection.</p>
     </main>
 
     <script src="book.js"></script>
@@ -971,6 +975,8 @@ let selected = null;          // { r, c } or null
 let legalForSelected = [];    // legal moves for the selected piece
 let lastMove = null;          // { from, to } for highlighting
 let pendingPromotion = null;  // { from, to }
+let premove = null;           // { color, from, to, promotion } set while the other side is to move
+let selectingPremove = false; // true while the selected piece is for a premove
 let captured = { w: [], b: [] }; // pieces captured BY each color
 let mode = 'pvp';             // 'pvp' = two players, 'pvc' = player vs computer
 let playerColor = 'w';        // the player's color in Play computer mode
@@ -1175,6 +1181,10 @@ function render() {
             if (!over && selected && selected.r === r && selected.c === c) {
                 square.classList.add('selected');
             }
+            if (!over && premove && ((premove.from.r === r && premove.from.c === c) ||
+                (premove.to.r === r && premove.to.c === c))) {
+                square.classList.add('premove');
+            }
             if (kingSquare && kingSquare.r === r && kingSquare.c === c) {
                 square.classList.add('check');
             }
@@ -1213,7 +1223,10 @@ function render() {
             span.dataset.c = c;
             span.textContent = PIECE_GLYPHS[piece.color][piece.type];
             span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
-            if ((inReview() || !viewState) && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
+            const canPick = (inReview() || !viewState) && piece.color === shown.turn && !over && !pendingPromotion && !thinking;
+            const premoveNow = premoveSide();
+            const canPre = !over && !pendingPromotion && premoveNow !== null && piece.color === premoveNow;
+            if (canPick || canPre) {
                 span.classList.add('movable');
                 span.addEventListener('pointerdown', e => onPiecePointerDown(e, r, c));
             }
@@ -1314,22 +1327,90 @@ function renderCaptured() {
     if (blackValue > whiteValue) capturedByBlackEl.textContent += ` (+${blackValue - whiteValue})`;
 }
 
+// ---- Premoves ----
+// A premove is a move set up while the other side is to move. It is played at
+// once when the turn comes, if it is legal then. If it is not legal, it is dropped.
+
+// The color that may set a premove now, or null. In Play computer mode the
+// player can premove while the computer thinks. In the analysis review there
+// are no premoves.
+function premoveSide() {
+    if (inReview() || viewState || extraResult || pendingPromotion || isGameOver()) return null;
+    if (mode === 'pvc') return state.turn === computerColor() ? playerColor : null;
+    return opposite(state.turn);
+}
+
+function setPremove(move) {
+    premove = {
+        color: premoveSide(),
+        from: { r: move.from.r, c: move.from.c },
+        to: { r: move.to.r, c: move.to.c },
+        promotion: move.promotion
+    };
+    selected = null;
+    legalForSelected = [];
+    selectingPremove = false;
+    render();
+}
+
+// Drop the premove and the selection. A right click on the board calls this.
+function clearPremove() {
+    premove = null;
+    selected = null;
+    legalForSelected = [];
+    selectingPremove = false;
+}
+
+// Play the premove now if it is the premover's turn and the move is legal.
+// Called at the end of doMove, after the opponent's move.
+function tryPremove() {
+    if (!premove || premove.color !== state.turn) return false;
+    const pm = premove;
+    const legal = legalMoves(state).filter(m =>
+        m.from.r === pm.from.r && m.from.c === pm.from.c &&
+        m.to.r === pm.to.r && m.to.c === pm.to.c);
+    premove = null;
+    if (legal.length === 0) return false;
+    const move = legal.find(m => (m.promotion || 'q') === (pm.promotion || 'q')) || legal[0];
+    doMove(move);
+    return true;
+}
+
+// Right click on the board cancels a premove or a selection.
+boardEl.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    if (dragging || (!premove && !selected)) return;
+    clearPremove();
+    render();
+});
+
 function onSquareClick(r, c) {
-    if (pendingPromotion || thinking || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
     const shown = activeState();
     const status = getStatus(shown);
     if (isOverStatus(status)) return;
 
     const piece = shown.board[r][c];
+    // A piece of the side to move is a normal pick, unless it is the computer's
+    // piece or the computer is still thinking. The other side's piece is a premove pick.
+    const ownPick = piece && piece.color === shown.turn && !thinking &&
+        !(mode === 'pvc' && piece.color === computerColor());
+    const premoveNow = premoveSide();
+    const premovePick = piece && premoveNow !== null && piece.color === premoveNow;
 
     // Pick up own piece
-    if (piece && piece.color === shown.turn) {
+    if (ownPick || premovePick) {
+        const asPremove = !ownPick;
         if (selected && selected.r === r && selected.c === c) {
             selected = null;
             legalForSelected = [];
+            selectingPremove = false;
         } else {
+            selectingPremove = asPremove;
+            if (asPremove) premove = null;
             selected = { r, c };
-            legalForSelected = legalMoves(shown).filter(m => m.from.r === r && m.from.c === c);
+            const moves = asPremove ? premoveLegalMoves(state) : legalMoves(shown);
+            legalForSelected = moves.filter(m => m.from.r === r && m.from.c === c);
         }
         render();
         return;
@@ -1341,6 +1422,7 @@ function onSquareClick(r, c) {
         // Clicked an empty or enemy square that is not a target: clear selection.
         selected = null;
         legalForSelected = [];
+        selectingPremove = false;
         render();
     }
 }
@@ -1352,12 +1434,14 @@ function attemptMoveTo(r, c) {
     if (candidates.length === 0) return false;
     if (candidates.length > 1 && candidates[0].promotion) {
         // Pawn promotion: pick a piece, then move.
-        pendingPromotion = { from: selected, to: { r, c }, candidates };
+        pendingPromotion = { from: selected, to: { r, c }, candidates, premove: selectingPremove };
         showPromotionDialog();
         return true;
     }
     if (viewState) {
         playAnalysisMove(candidates[0]);
+    } else if (selectingPremove) {
+        setPremove(candidates[0]);
     } else {
         doMove(candidates[0]);
     }
@@ -1395,16 +1479,23 @@ function onBoardClick(e) {
 
 function onPiecePointerDown(e, r, c) {
     if (dragging || e.button !== 0) return;
-    if (pendingPromotion || thinking || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
     const shown = activeState();
     const status = getStatus(shown);
     if (isOverStatus(status)) return;
+    const piece = shown.board[r][c];
+    const premoveNow = premoveSide();
+    const asPremove = !inReview() && piece && premoveNow !== null && piece.color === premoveNow;
+    if (!asPremove && thinking) return;
     e.preventDefault();
 
     const wasSelected = !!(selected && selected.r === r && selected.c === c);
     dragMoved = false;
+    selectingPremove = asPremove;
+    if (asPremove) premove = null;
     selected = { r, c };
-    legalForSelected = legalMoves(shown).filter(m => m.from.r === r && m.from.c === c);
+    const moves = asPremove ? premoveLegalMoves(state) : legalMoves(shown);
+    legalForSelected = moves.filter(m => m.from.r === r && m.from.c === c);
 
     // Show the hints by hand. A full render would replace the piece under the pointer.
     const source = squareElement(r, c);
@@ -1529,10 +1620,12 @@ function showPromotionDialog() {
         btn.textContent = PIECE_GLYPHS[color][type];
         btn.setAttribute('aria-label', pieceTypeName(type));
         btn.addEventListener('click', () => {
-            const move = pendingPromotion.candidates.find(m => m.promotion === type);
+            const pick = pendingPromotion;
+            const move = pick.candidates.find(m => m.promotion === type);
             pendingPromotion = null;
             overlay.remove();
-            doMove(move);
+            if (pick.premove) setPremove(move);
+            else doMove(move);
         });
         dialog.appendChild(btn);
     }
@@ -1589,10 +1682,21 @@ function doMove(move) {
         else playSound('move');
         const afterStatus = getStatus(state);
         if (afterStatus === 'check') playSound('check');
-        if (isGameOver()) pauseClock();
+        if (isGameOver()) {
+            premove = null;
+            pauseClock();
+            render();
+            afterGameEnd();
+            return;
+        }
         render();
-        if (isGameOver()) afterGameEnd();
-        else maybeComputerMove();
+        // Play a premove set for the side that is to move now. If it is not
+        // legal any more, it is dropped and the board is drawn again.
+        if (premove && premove.color === state.turn) {
+            if (tryPremove()) return;
+            render();
+        }
+        maybeComputerMove();
     }
 }
 
@@ -1707,6 +1811,7 @@ function takeback() {
     extraResult = null;
     note = '';
     resultPopupShown = false;
+    premove = null;
     render();
     if (state.turn === computerColor()) maybeComputerMove();
 }
@@ -1812,6 +1917,8 @@ function flagPlayer(color) {
     thinking = false;
     selected = null;
     legalForSelected = [];
+    selectingPremove = false;
+    premove = null;
     if (pendingPromotion) {
         pendingPromotion = null;
         document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
@@ -1837,6 +1944,8 @@ function startNewGame() {
     legalForSelected = [];
     lastMove = null;
     pendingPromotion = null;
+    premove = null;
+    selectingPremove = false;
     captured = { w: [], b: [] };
     extraResult = null;
     note = '';
@@ -1893,6 +2002,7 @@ function maybeComputerMove() {
     render();
     const token = ++computerToken;
     // Wait a short time, then wait for the eval bar (1.5 seconds at most).
+    // With a clock the wait is shorter, because every millisecond counts.
     computerTimer = setTimeout(() => {
         computerTimer = null;
         if (token !== computerToken) return;
@@ -1907,7 +2017,7 @@ function maybeComputerMove() {
             playComputerMove(token);
         };
         finishComputerMove();
-    }, 300);
+    }, clockEnabled() ? 100 : 300);
 }
 
 // Pick and play the computer's move. Strong levels use Stockfish when it runs;
@@ -1922,7 +2032,7 @@ function playComputerMove(token) {
     if (useEngine && clockEnabled()) {
         const used = clockRunning ? Math.max(0, performance.now() - clockLast) : 0;
         const remaining = Math.max(0, clocks[computerColor()] - used);
-        const left = Math.max(40, Math.round(Math.min(level.engine.movetime, remaining - 500, remaining / 2)));
+        const left = engineClockBudget(level.engine.movetime, remaining, clockControl.inc * 1000);
         if (level.engine.movetime > left) {
             moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: left }) });
         }
@@ -2664,6 +2774,14 @@ function updateEvalBar() {
         evalBarEl.dataset.depth = String(evalShownDepth);
         return;
     }
+    // With a clock the computer's move comes first: the bar does not search
+    // while the computer is about to move, so the engine is free for the move.
+    if (clockEnabled() && mode === 'pvc' && !viewState && state.turn === computerColor() && !isGameOver()) {
+        pauseEval();
+        stopStockfish();
+        evalBarEl.dataset.depth = String(evalShownDepth);
+        return;
+    }
     if (legalMoves(shown).length === 0) {
         if (changed || !evalDone) {
             pauseEval();
@@ -2698,6 +2816,7 @@ resignBtn.addEventListener('click', () => {
     thinking = false;
     selected = null;
     legalForSelected = [];
+    premove = null;
     const side = state.turn;
     extraResult = { text: `${colorName(side)} resigned. ${colorName(opposite(side))} wins.`, winner: opposite(side) };
     note = '';
@@ -2743,6 +2862,7 @@ function showDrawOfferDialog() {
         overlay.remove();
         selected = null;
         legalForSelected = [];
+        premove = null;
         extraResult = { text: 'Draw agreed.', winner: null };
         note = '';
         pauseClock();

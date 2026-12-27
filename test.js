@@ -6,7 +6,8 @@ const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
-    TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo
+    TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
+    premoveLegalMoves, engineClockBudget
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -711,5 +712,51 @@ const timedPgn = toPGN(s, { date: '2026.12.27', timeControl: '600+5' });
 assert.ok(timedPgn.includes('[TimeControl "600+5"]'));
 const untimedPgn = toPGN(s, { date: '2026.12.27' });
 assert.ok(!untimedPgn.includes('TimeControl'));
+
+// 58. Premove targets: the moves for the side that is not to move.
+s = createInitialState();
+let pre = premoveLegalMoves(s);
+assert.strictEqual(pre.length, 20, 'Black can premove any of the 20 first moves at the start');
+assert.ok(pre.some(m => m.from.r === 1 && m.from.c === 4 && m.to.r === 3 && m.to.c === 4), 'e7e5 is a premove at the start');
+assert.ok(pre.every(m => s.board[m.from.r][m.from.c].color === 'b'), 'at the start the premover is Black');
+// While Black is to move, White can premove a capture of a piece that may move away.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[7][2] = { type: 'b', color: 'w' }; // bishop c1
+s.board[4][5] = { type: 'n', color: 'b' }; // knight f4
+pre = premoveLegalMoves(s);
+assert.ok(pre.some(m => m.from.r === 7 && m.from.c === 2 && m.to.r === 4 && m.to.c === 5), 'Bxf4 is a premove while Black is to move');
+assert.ok(pre.every(m => s.board[m.from.r][m.from.c].color === 'w'));
+// The enemy king is never a premove target.
+s = emptyState('b');
+s.board[7][0] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[1][4] = { type: 'r', color: 'w' }; // rook e7, next to the Black king
+pre = premoveLegalMoves(s);
+assert.ok(!pre.some(m => m.to.r === 0 && m.to.c === 4), 'the enemy king is not a premove target');
+
+// 59. Engine time budget in clock games: strong levels think fast in bullet and keep time.
+assert.strictEqual(engineClockBudget(500, 60000, 0), 500, 'never more than the level time limit');
+let early = engineClockBudget(7000, 60000, 0);
+assert.ok(early >= 1000 && early <= 4000, '1+0 bullet: a few seconds on the first move');
+let rem = 60000;
+for (let i = 0; i < 80; i++) {
+    const t = engineClockBudget(7000, rem, 0);
+    assert.ok(t > 0 && t < rem, 'the budget always leaves time on the clock');
+    rem -= t;
+}
+assert.ok(rem >= 100, 'time is left after 80 moves of 1+0');
+rem = 60000;
+for (let i = 0; i < 80; i++) {
+    const t = engineClockBudget(7000, rem, 1000);
+    assert.ok(t > 0 && t < rem + 1000, 'the budget fits with the increment');
+    rem = rem - t + 1000;
+}
+assert.ok(rem > 0, 'time is left after 80 moves of 1+1');
+const low = engineClockBudget(7000, 100, 0);
+assert.ok(low >= 10 && low <= 100, 'low time: a very short search');
+assert.ok(engineClockBudget(7000, 0, 0) >= 10, 'zero time: still a small floor');
+assert.ok(engineClockBudget(7000, 5000, 2000) > engineClockBudget(7000, 5000, 0), 'an increment gives more time');
 
 console.log('All chess rule tests passed.');
