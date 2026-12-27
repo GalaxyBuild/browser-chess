@@ -1743,9 +1743,25 @@ function doMove(move) {
             clockLast = performance.now();
         }
         lastMove = { from: move.from, to: move.to };
+        // A premove that was only half set (a piece was picked, but no target
+        // was clicked yet) when the turn changed: the picked piece is now on its
+        // own turn, so it becomes a normal selection for that player. In Play
+        // computer mode this is the player who picked the piece while the
+        // computer was thinking. A captured piece is not kept.
+        let keptPremovePick = false;
+        if (selectingPremove && selected) {
+            const picked = state.board[selected.r][selected.c];
+            selectingPremove = false;
+            if (picked && picked.color === state.turn) {
+                legalForSelected = legalMoves(state).filter(m => m.from.r === selected.r && m.from.c === selected.c);
+                keptPremovePick = true;
+            } else {
+                legalForSelected = [];
+            }
+        }
         // Keep the selection when the player holds a piece in a drag (a premove
         // drop after the opponent's move). The drop then reads the kept list.
-        if (!dragging) {
+        if (!dragging && !keptPremovePick) {
             selected = null;
             legalForSelected = [];
         }
