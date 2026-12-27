@@ -5,7 +5,7 @@ const assert = require('assert');
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
-    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, toPGN
+    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -425,10 +425,16 @@ assert.strictEqual(canWinQueen, false, 'strongest level should not leave the que
 
 // ---- Stronger ratings, analysis and draw decision tests ----
 
-// 32. The rating list goes up to 2700 and is sorted from weak to strong.
-assert.strictEqual(LEVELS.length, 11);
+// 32. The rating list goes up to 3200 and is sorted from weak to strong.
+assert.strictEqual(LEVELS.length, 15);
 assert.ok(LEVELS.some(l => l.rating === 2400));
 assert.ok(LEVELS.some(l => l.rating === 2700));
+for (const rating of [2800, 2900, 3000, 3200]) {
+    const level = LEVELS.find(l => l.rating === rating);
+    assert.ok(level, `level ${rating} should exist`);
+    assert.ok(level.engine && level.engine.skill >= 18, `level ${rating} should use a strong Stockfish setting`);
+}
+assert.strictEqual(LEVELS.find(l => l.rating === 3200).engine.skill, 20);
 for (let i = 1; i < LEVELS.length; i++) {
     assert.ok(LEVELS[i].rating > LEVELS[i - 1].rating, 'ratings should go up');
 }
@@ -637,5 +643,22 @@ assert.strictEqual(moveLabel(60, false, false), 'Inaccuracy');
 assert.strictEqual(moveLabel(150, false, false), 'Mistake');
 assert.strictEqual(moveLabel(400, false, false), 'Blunder');
 assert.strictEqual(moveLabel(0, true, false), 'Best');
+
+// 51. Opening names come from the longest matching line.
+assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');
+assert.strictEqual(openingNameFor(['e4']), "King's Pawn Game");
+assert.strictEqual(openingNameFor(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#']), 'King\'s Pawn Game: Wayward Queen Attack');
+assert.strictEqual(openingNameFor(['d4', 'd5', 'c4']), 'Queen\'s Gambit');
+assert.strictEqual(openingNameFor([]), '');
+
+// 52. The computer accepts a draw when it is not ahead, for either color.
+s = createInitialState();
+assert.strictEqual(computerAcceptsDraw(s, 'b'), true, 'Black accepts when the position is equal');
+assert.strictEqual(computerAcceptsDraw(s, 'w'), true, 'White accepts when the position is equal');
+s.board[7][3] = null; // remove the White queen so White is behind
+s.board[4][3] = { type: 'q', color: 'b' };
+s.turn = 'b';
+assert.strictEqual(computerAcceptsDraw(s, 'b'), false, 'Black declines when Black is winning');
+assert.strictEqual(computerAcceptsDraw(s, 'w'), true, 'White accepts when White is behind');
 
 console.log('All chess rule tests passed.');

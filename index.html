@@ -467,6 +467,40 @@ body.piece-dragging * {
     font-size: 0.95rem;
 }
 
+/* Game result popup */
+.result-dialog {
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    max-width: 360px;
+    padding: 24px;
+    text-align: center;
+}
+
+.result-title {
+    margin: 0;
+    font-size: 1.3rem;
+}
+
+.result-text {
+    margin: 0;
+    color: var(--muted);
+}
+
+.result-actions {
+    display: flex;
+    gap: 8px;
+}
+
+/* Opening name and best line */
+.opening-name,
+.analysis-line {
+    margin: 0 0 8px;
+    min-height: 1.2em;
+    font-size: 0.9rem;
+    color: var(--muted);
+}
+
 /* Game analysis */
 .analysis-summary {
     margin: 0 0 8px;
@@ -588,6 +622,11 @@ body.piece-dragging * {
                 <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
                 <label><input type="radio" name="mode" value="pvc" /> Play computer</label>
             </div>
+            <div class="mode-group" id="sideGroup" hidden>
+                <span class="mode-label">Play as</span>
+                <label><input type="radio" name="side" value="w" checked /> White</label>
+                <label><input type="radio" name="side" value="b" /> Black</label>
+            </div>
             <label class="rating-label">Computer rating
                 <select id="ratingSelect"></select>
             </label>
@@ -596,8 +635,10 @@ body.piece-dragging * {
         <section class="tool-bar">
             <button id="resignBtn" class="tool-btn" type="button">Resign</button>
             <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
+            <button id="takebackBtn" class="tool-btn" type="button" disabled>Takeback</button>
             <button id="analyzeBtn" class="tool-btn" type="button" disabled>Analyze game</button>
             <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
+            <button id="soundToggleBtn" class="tool-btn" type="button">Sound: On</button>
             <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
         </section>
 
@@ -619,22 +660,25 @@ body.piece-dragging * {
 
                 <div class="panel-card">
                     <h2>Moves</h2>
+                    <div id="openingName" class="opening-name"></div>
                     <ol id="moveList" class="move-list"></ol>
                 </div>
 
                 <div class="panel-card" id="analysisCard" hidden>
                     <h2>Game analysis</h2>
                     <p id="analysisSummary" class="analysis-summary"></p>
+                    <p id="analysisLine" class="analysis-line"></p>
                     <div id="analysisList" class="analysis-list"></div>
                     <div class="analysis-actions">
                         <button id="analysisFlipBtn" class="tool-btn" type="button">Flip Board</button>
+                        <button id="analysisStartBtn" class="tool-btn" type="button">Start position</button>
                         <button id="analysisBackBtn" class="tool-btn" type="button">Back to final position</button>
                     </div>
                 </div>
             </aside>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you are White and stay at the bottom. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off.</p>
     </main>
 
     <script src="book.js"></script>
@@ -661,8 +705,12 @@ let legalForSelected = [];    // legal moves for the selected piece
 let lastMove = null;          // { from, to } for highlighting
 let pendingPromotion = null;  // { from, to }
 let captured = { w: [], b: [] }; // pieces captured BY each color
-let mode = 'pvp';             // 'pvp' = two players, 'pvc' = player (White) vs computer (Black)
+let mode = 'pvp';             // 'pvp' = two players, 'pvc' = player vs computer
+let playerColor = 'w';        // the player's color in Play computer mode
 let computerLevel = null;     // level object from LEVELS
+function computerColor() {
+    return opposite(playerColor);
+}
 let thinking = false;         // true while the computer is about to move
 let computerTimer = null;
 let computerToken = 0;        // guards against a stale computer move
@@ -674,6 +722,9 @@ let viewPly = -1;             // number of moves shown in the review
 let analysisFlipped = false;  // true when the Flip Board button puts Black at the bottom
 let analysisAccuracy = null;  // { w, b } accuracy in percent, or null
 let analysisEvalsWhite = null; // White evaluations of every position: start, after move 1, ...
+let analysisLines = [];        // best line (in SAN) for every position of the analysis
+let analysisLine = [];         // moves played on the analysis board beyond the reviewed position
+let resultPopupShown = false;  // true after the result popup opened for this game
 let computerOfferedDraw = false; // true after the computer offers a draw this game
 let drawOfferTimer = null;
 let showEval = true;
@@ -701,9 +752,100 @@ const analysisSummaryEl = document.getElementById('analysisSummary');
 const analysisListEl = document.getElementById('analysisList');
 const analysisBackBtn = document.getElementById('analysisBackBtn');
 const analysisFlipBtn = document.getElementById('analysisFlipBtn');
+const analysisStartBtn = document.getElementById('analysisStartBtn');
+const analysisLineEl = document.getElementById('analysisLine');
+const openingNameEl = document.getElementById('openingName');
+const takebackBtn = document.getElementById('takebackBtn');
+const soundToggleBtn = document.getElementById('soundToggleBtn');
+const sideGroupEl = document.getElementById('sideGroup');
+const sideInputs = document.querySelectorAll('input[name="side"]');
 
 function opposite(color) {
     return color === 'w' ? 'b' : 'w';
+}
+
+// ---- Sound effects: short tones made with the Web Audio API, so no files are needed ----
+let soundOn = true;
+let audioCtx = null;
+function ensureAudio() {
+    if (audioCtx) {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    try {
+        audioCtx = new AC();
+    } catch (err) {
+        audioCtx = null;
+    }
+    return audioCtx;
+}
+function tone(ctx, freq, start, length, type, volume) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type || 'sine';
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + start);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime + start);
+    gain.gain.exponentialRampToValueAtTime(volume || 0.18, ctx.currentTime + start + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + start + length);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + start);
+    osc.stop(ctx.currentTime + start + length + 0.02);
+}
+// kind: 'move', 'capture', 'castle', 'promote', 'check', 'win', 'lose', 'draw'
+function playSound(kind) {
+    if (!soundOn) return;
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    if (kind === 'move') {
+        tone(ctx, 330, 0, 0.07, 'triangle', 0.16);
+    } else if (kind === 'capture') {
+        tone(ctx, 180, 0, 0.1, 'triangle', 0.22);
+        tone(ctx, 120, 0.02, 0.1, 'sine', 0.14);
+    } else if (kind === 'castle') {
+        tone(ctx, 300, 0, 0.07, 'triangle', 0.16);
+        tone(ctx, 300, 0.09, 0.07, 'triangle', 0.16);
+    } else if (kind === 'promote') {
+        tone(ctx, 440, 0, 0.08, 'triangle', 0.16);
+        tone(ctx, 660, 0.08, 0.1, 'triangle', 0.16);
+    } else if (kind === 'check') {
+        tone(ctx, 720, 0, 0.09, 'square', 0.1);
+        tone(ctx, 900, 0.1, 0.1, 'square', 0.1);
+    } else if (kind === 'win') {
+        tone(ctx, 523, 0, 0.14, 'triangle', 0.18);
+        tone(ctx, 659, 0.14, 0.14, 'triangle', 0.18);
+        tone(ctx, 784, 0.28, 0.22, 'triangle', 0.18);
+    } else if (kind === 'lose') {
+        tone(ctx, 440, 0, 0.16, 'triangle', 0.18);
+        tone(ctx, 349, 0.16, 0.16, 'triangle', 0.18);
+        tone(ctx, 262, 0.32, 0.26, 'triangle', 0.18);
+    } else if (kind === 'draw') {
+        tone(ctx, 440, 0, 0.16, 'triangle', 0.16);
+        tone(ctx, 440, 0.18, 0.2, 'triangle', 0.16);
+    }
+}
+window.addEventListener('pointerdown', () => { if (soundOn) ensureAudio(); }, { once: true });
+window.addEventListener('keydown', () => { if (soundOn) ensureAudio(); }, { once: true });
+
+// The board flip: two-player mode puts the side to move at the bottom; Play computer
+// mode keeps the player's color at the bottom; analysis keeps White at the bottom
+// until the Flip Board button is used.
+function boardFlipped(shown) {
+    if (!analysisCardEl.hidden) return analysisFlipped;
+    if (mode === 'pvp') return shown.turn === 'b';
+    return playerColor === 'b';
+}
+
+// True while the player may move pieces on the board in the analysis review.
+function inReview() {
+    return !analysisCardEl.hidden;
+}
+
+// The position shown on the board: the analysis review position, or the game.
+function activeState() {
+    return viewState || state;
 }
 
 function colorName(color) {
@@ -725,11 +867,9 @@ function render() {
     const inCheck = isKingInCheck(shown.board, shown.turn);
     const kingSquare = inCheck ? findKing(shown.board, shown.turn) : null;
     // When the game is over, hide the selection and the legal move markers.
-    const over = extraResult !== null || isOverStatus(shownStatus);
-    // In two-player mode the side to move is always at the bottom.
-    // In Player vs Computer, the player (White) stays at the bottom.
-    // In the analysis, White stays at the bottom until the Flip Board button is used.
-    const flipped = !analysisCardEl.hidden ? analysisFlipped : (mode === 'pvp' && shown.turn === 'b');
+    // In the analysis review the board stays editable.
+    const over = (viewState ? false : extraResult !== null) || isOverStatus(shownStatus);
+    const flipped = boardFlipped(shown);
 
     const squareLayer = document.createElement('div');
     squareLayer.className = 'board-squares';
@@ -793,7 +933,7 @@ function render() {
             span.dataset.c = c;
             span.textContent = PIECE_GLYPHS[piece.color][piece.type];
             span.setAttribute('aria-label', `${colorName(piece.color)} ${pieceTypeName(piece.type)}`);
-            if (!viewState && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
+            if ((inReview() || !viewState) && piece.color === shown.turn && !over && !pendingPromotion && !thinking) {
                 span.classList.add('movable');
                 span.addEventListener('pointerdown', e => onPiecePointerDown(e, r, c));
             }
@@ -820,8 +960,10 @@ function render() {
 function renderMarkers(flipped) {
     if (!markerLayerEl) return;
     markerLayerEl.innerHTML = '';
-    if (viewState || isGameOver() || !selected) return;
-    if (flipped === undefined) flipped = mode === 'pvp' && state.turn === 'b';
+    const shown = viewState || state;
+    const over = isOverStatus(getStatus(shown)) || (viewState ? false : extraResult !== null);
+    if (over || !selected) return;
+    if (flipped === undefined) flipped = boardFlipped(shown);
     for (const m of legalForSelected) {
         const pos = viewPos(m.to.r, m.to.c, flipped);
         const mark = document.createElement('div');
@@ -829,7 +971,7 @@ function renderMarkers(flipped) {
         mark.style.left = (pos.vc * 12.5) + '%';
         mark.style.top = (pos.vr * 12.5) + '%';
         const inner = document.createElement('span');
-        inner.className = (state.board[m.to.r][m.to.c] || m.enPassant) ? 'ring' : 'dot';
+        inner.className = (shown.board[m.to.r][m.to.c] || m.enPassant) ? 'ring' : 'dot';
         mark.appendChild(inner);
         markerLayerEl.appendChild(mark);
     }
@@ -840,7 +982,7 @@ function pieceTypeName(type) {
 }
 
 function renderStatus(status) {
-    const computerTurn = mode === 'pvc' && state.turn === 'b';
+    const computerTurn = mode === 'pvc' && state.turn === computerColor();
     turnEl.textContent = colorName(state.turn) + (computerTurn ? ' (computer)' : '') + ' to move';
     if (thinking) {
         messageEl.textContent = 'Computer is thinking...';
@@ -865,11 +1007,14 @@ function renderStatus(status) {
 
 function renderMoves() {
     moveListEl.innerHTML = '';
-    const pairs = Math.ceil(state.history.length / 2);
+    const shown = viewState || state;
+    const opening = openingNameFor(shown.history);
+    openingNameEl.textContent = opening ? 'Opening: ' + opening : '';
+    const pairs = Math.ceil(shown.history.length / 2);
     for (let i = 0; i < pairs; i++) {
         const li = document.createElement('li');
-        const whiteMove = state.history[i * 2];
-        const blackMove = state.history[i * 2 + 1];
+        const whiteMove = shown.history[i * 2];
+        const blackMove = shown.history[i * 2 + 1];
         li.textContent = `${i + 1}. ${whiteMove}` + (blackMove ? ` ${blackMove}` : '');
         moveListEl.appendChild(li);
     }
@@ -882,20 +1027,21 @@ function renderCaptured() {
 }
 
 function onSquareClick(r, c) {
-    if (pendingPromotion || thinking || viewState || extraResult) return;
-    const status = getStatus(state);
+    if (pendingPromotion || thinking || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    const shown = activeState();
+    const status = getStatus(shown);
     if (isOverStatus(status)) return;
 
-    const piece = state.board[r][c];
+    const piece = shown.board[r][c];
 
     // Pick up own piece
-    if (piece && piece.color === state.turn) {
+    if (piece && piece.color === shown.turn) {
         if (selected && selected.r === r && selected.c === c) {
             selected = null;
             legalForSelected = [];
         } else {
             selected = { r, c };
-            legalForSelected = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
+            legalForSelected = legalMoves(shown).filter(m => m.from.r === r && m.from.c === c);
         }
         render();
         return;
@@ -922,7 +1068,11 @@ function attemptMoveTo(r, c) {
         showPromotionDialog();
         return true;
     }
-    doMove(candidates[0]);
+    if (viewState) {
+        playAnalysisMove(candidates[0]);
+    } else {
+        doMove(candidates[0]);
+    }
     return true;
 }
 
@@ -945,7 +1095,7 @@ function eventSquare(e) {
     if (e.clientX < rect.left || e.clientX >= rect.right || e.clientY < rect.top || e.clientY >= rect.bottom) return null;
     const vc = Math.min(7, Math.floor((e.clientX - rect.left) / rect.width * 8));
     const vr = Math.min(7, Math.floor((e.clientY - rect.top) / rect.height * 8));
-    const flipped = mode === 'pvp' && state.turn === 'b';
+    const flipped = boardFlipped(activeState());
     return { r: flipped ? 7 - vr : vr, c: flipped ? 7 - vc : vc };
 }
 
@@ -957,15 +1107,16 @@ function onBoardClick(e) {
 
 function onPiecePointerDown(e, r, c) {
     if (dragging || e.button !== 0) return;
-    if (pendingPromotion || thinking || viewState || extraResult) return;
-    const status = getStatus(state);
+    if (pendingPromotion || thinking || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    const shown = activeState();
+    const status = getStatus(shown);
     if (isOverStatus(status)) return;
     e.preventDefault();
 
     const wasSelected = !!(selected && selected.r === r && selected.c === c);
     dragMoved = false;
     selected = { r, c };
-    legalForSelected = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
+    legalForSelected = legalMoves(shown).filter(m => m.from.r === r && m.from.c === c);
 
     // Show the hints by hand. A full render would replace the piece under the pointer.
     const source = squareElement(r, c);
@@ -1082,7 +1233,7 @@ function showPromotionDialog() {
     overlay.className = 'promotion-overlay';
     overlay.innerHTML = '<div class="promotion-dialog" role="dialog" aria-label="Choose promotion piece"></div>';
     const dialog = overlay.firstChild;
-    const color = state.turn;
+    const color = activeState().turn;
     for (const type of ['q', 'r', 'b', 'n']) {
         const btn = document.createElement('button');
         btn.type = 'button';
@@ -1130,10 +1281,130 @@ function doMove(move) {
         selected = null;
         legalForSelected = [];
         note = '';
+        if (move.castle) playSound('castle');
+        else if (move.promotion) playSound('promote');
+        else if (capturedPiece) playSound('capture');
+        else playSound('move');
+        const afterStatus = getStatus(state);
+        if (afterStatus === 'check') playSound('check');
         render();
-        maybeComputerMove();
+        if (isGameOver()) afterGameEnd();
+        else maybeComputerMove();
     }
 }
+
+// Text for the end of the game: { title, text, winner } or null while the game runs.
+function resultInfo() {
+    if (extraResult) {
+        return { title: extraResult.winner ? (extraResult.text.indexOf('resigned') >= 0 ? 'Resignation' : 'Game over') : 'Draw', text: extraResult.text, winner: extraResult.winner };
+    }
+    const status = getStatus(state);
+    if (status === 'checkmate') {
+        const winner = opposite(state.turn);
+        return { title: 'Checkmate', text: `${colorName(winner)} wins.`, winner };
+    }
+    if (status === 'stalemate') return { title: 'Draw', text: 'Stalemate. The game is a draw.', winner: null };
+    if (status === 'fifty-move') return { title: 'Draw', text: 'Draw by the fifty-move rule.', winner: null };
+    if (status === 'threefold') return { title: 'Draw', text: 'Draw by threefold repetition.', winner: null };
+    return null;
+}
+
+// Show a popup with the result when the game ends. Click outside it, or Close, to hide it.
+function showResultPopup() {
+    const info = resultInfo();
+    if (!info) return;
+    document.querySelectorAll('.result-overlay').forEach(el => el.remove());
+    const overlay = document.createElement('div');
+    overlay.className = 'promotion-overlay result-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog result-dialog" role="dialog" aria-label="Game result"></div>';
+    const dialog = overlay.firstChild;
+    const title = document.createElement('h3');
+    title.className = 'result-title';
+    title.textContent = info.title;
+    const text = document.createElement('p');
+    text.className = 'result-text';
+    text.textContent = info.text;
+    const actions = document.createElement('div');
+    actions.className = 'result-actions';
+    const newBtn = document.createElement('button');
+    newBtn.type = 'button';
+    newBtn.className = 'tool-btn';
+    newBtn.textContent = 'New game';
+    newBtn.addEventListener('click', () => {
+        overlay.remove();
+        startNewGame();
+    });
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'tool-btn';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', () => overlay.remove());
+    actions.appendChild(newBtn);
+    actions.appendChild(closeBtn);
+    dialog.appendChild(title);
+    dialog.appendChild(text);
+    dialog.appendChild(actions);
+    overlay.addEventListener('click', e => {
+        if (e.target === overlay) overlay.remove();
+    });
+    document.body.appendChild(overlay);
+}
+
+// Called when the game ends: play the end sound and show the result popup once.
+function afterGameEnd() {
+    if (resultPopupShown) return;
+    const info = resultInfo();
+    if (!info) return;
+    resultPopupShown = true;
+    if (!info.winner) playSound('draw');
+    else if (mode === 'pvc') playSound(info.winner === playerColor ? 'win' : 'lose');
+    else playSound('win');
+    showResultPopup();
+}
+
+// Take back the player's last move and the computer's reply (Play computer mode).
+function rebuildGame() {
+    state = createInitialState();
+    captured = { w: [], b: [] };
+    lastMove = null;
+    for (const move of gameMoves) {
+        const mover = state.turn;
+        let cap = null;
+        if (move.enPassant) {
+            const capRow = move.to.r + (mover === 'w' ? 1 : -1);
+            cap = state.board[capRow][move.to.c];
+        } else if (state.board[move.to.r][move.to.c]) {
+            cap = state.board[move.to.r][move.to.c];
+        }
+        if (!makeMove(state, move)) break;
+        if (cap) captured[mover].push(cap.type);
+        lastMove = { from: move.from, to: move.to };
+    }
+}
+
+function takeback() {
+    if (mode !== 'pvc' || gameMoves.length === 0 || isGameOver() || analyzing || pendingPromotion || inReview()) return;
+    if (computerTimer) clearTimeout(computerTimer);
+    computerTimer = null;
+    computerToken++;
+    thinking = false;
+    document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
+    while (gameMoves.length > 0) {
+        const mover = (gameMoves.length - 1) % 2 === 0 ? 'w' : 'b';
+        gameMoves.pop();
+        if (mover === playerColor) break;
+    }
+    rebuildGame();
+    selected = null;
+    legalForSelected = [];
+    extraResult = null;
+    note = '';
+    resultPopupShown = false;
+    render();
+    if (state.turn === computerColor()) maybeComputerMove();
+}
+
+takebackBtn.addEventListener('click', takeback);
 
 // Start a new game and keep the current mode and computer rating.
 function startNewGame() {
@@ -1152,6 +1423,7 @@ function startNewGame() {
     captured = { w: [], b: [] };
     extraResult = null;
     note = '';
+    resultPopupShown = false;
     gameMoves = [];
     viewState = null;
     viewPly = -1;
@@ -1165,13 +1437,18 @@ function startNewGame() {
     analysisRows = [];
     analysisAccuracy = null;
     analysisEvalsWhite = null;
+    analysisLines = [];
+    analysisLine = [];
     analysisEngine = '';
     analysisFlipped = false;
     analysisListEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
+    analysisLineEl.textContent = '';
     analysisCardEl.hidden = true;
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
     render();
+    // When the player picks Black, the computer (White) moves first.
+    if (mode === 'pvc' && state.turn === computerColor()) maybeComputerMove();
 }
 
 // True when the eval bar has looked at the position on the board for a moment.
@@ -1188,9 +1465,9 @@ function evalReadyForComputer() {
     return false;
 }
 
-// Let the computer (Black) move in Player vs Computer mode.
+// Let the computer move in Player vs Computer mode.
 function maybeComputerMove() {
-    if (mode !== 'pvc' || thinking || state.turn !== 'b' || extraResult || viewState) return;
+    if (mode !== 'pvc' || thinking || state.turn !== computerColor() || extraResult || viewState) return;
     const status = getStatus(state);
     if (isOverStatus(status)) return;
     thinking = true;
@@ -1208,17 +1485,44 @@ function maybeComputerMove() {
                 computerTimer = setTimeout(finishComputerMove, 50);
                 return;
             }
-            const move = pickComputerMove(state, computerLevel);
-            thinking = false;
-            if (move) {
-                doMove(move);
-                scheduleComputerDrawOffer();
-            } else {
-                render();
-            }
+            playComputerMove(token);
         };
         finishComputerMove();
     }, 300);
+}
+
+// Pick and play the computer's move. Strong levels use Stockfish when it runs;
+// the other levels, and the fallback, use the built-in search.
+function playComputerMove(token) {
+    const level = computerLevel;
+    const useEngine = !!(level && level.engine && (stockfish || (!sfFailed && startStockfish())));
+    const finishWith = move => {
+        if (token !== computerToken || !thinking) return;
+        thinking = false;
+        if (move) {
+            doMove(move);
+            scheduleComputerDrawOffer();
+        } else {
+            render();
+        }
+    };
+    if (useEngine) {
+        const current = state;
+        requestEngineMove(current, level).then(result => {
+            if (token !== computerToken || !thinking) return;
+            let move = null;
+            if (result && result.bestmove) {
+                move = legalMoves(current).find(m => uciOf(m) === result.bestmove) || null;
+            }
+            if (!move) move = pickComputerMove(current, level);
+            finishWith(move);
+        }).catch(() => {
+            if (token !== computerToken || !thinking) return;
+            finishWith(pickComputerMove(current, level));
+        });
+        return;
+    }
+    finishWith(pickComputerMove(state, level));
 }
 
 // After the computer moves, it can offer a draw when the position is nearly equal.
@@ -1259,6 +1563,7 @@ function showComputerDrawOffer() {
         extraResult = { text: 'Draw agreed. You accept.', winner: null };
         note = '';
         render();
+        afterGameEnd();
     });
     const decline = document.createElement('button');
     decline.type = 'button';
@@ -1276,7 +1581,21 @@ function showComputerDrawOffer() {
 
 function updateControls() {
     ratingSelect.disabled = mode !== 'pvc';
+    sideGroupEl.hidden = mode !== 'pvc';
 }
+
+for (const input of sideInputs) {
+    input.addEventListener('change', () => {
+        if (!input.checked) return;
+        playerColor = input.value;
+        startNewGame();
+    });
+}
+
+soundToggleBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    soundToggleBtn.textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+});
 
 resetBtn.addEventListener('click', startNewGame);
 
@@ -1318,7 +1637,11 @@ function isGameOver() {
 }
 
 function formatEval(cp) {
-    if (Math.abs(cp) > MATE_SCORE / 2) return cp > 0 ? '+M' : '-M';
+    if (Math.abs(cp) > MATE_SCORE / 2) {
+        // Stockfish mate scores are MATE_SCORE minus 10 for each move to the mate.
+        const moves = Math.round((MATE_SCORE - Math.abs(cp)) / 10);
+        return (cp > 0 ? '+M' : '-M') + (moves > 0 ? moves : '');
+    }
     const pawns = cp / 100;
     return (pawns > 0 ? '+' : '') + pawns.toFixed(1);
 }
@@ -1328,6 +1651,7 @@ function updateButtons() {
     const busy = over || thinking || !!viewState || !!pendingPromotion;
     resignBtn.disabled = busy;
     drawBtn.disabled = busy;
+    takebackBtn.disabled = !(mode === 'pvc' && gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview());
     analyzeBtn.disabled = !over || thinking || gameMoves.length === 0 || analyzing;
     analyzeBtn.textContent = analyzing ? 'Analyzing...' : 'Analyze game';
     evalToggleBtn.textContent = 'Eval bar: ' + (showEval ? 'On' : 'Off');
@@ -1350,9 +1674,11 @@ function gameResult() {
 // Download the game as a PGN file.
 function exportPGN() {
     if (state.history.length === 0) return;
+    const playerName = 'Player';
+    const engineName = 'Computer (' + computerLevel.rating + ')';
     const meta = {
-        white: mode === 'pvc' ? 'Player' : 'White',
-        black: mode === 'pvc' ? 'Computer (' + computerLevel.rating + ')' : 'Black',
+        white: mode === 'pvc' ? (playerColor === 'w' ? playerName : engineName) : 'White',
+        black: mode === 'pvc' ? (playerColor === 'b' ? playerName : engineName) : 'Black',
         result: gameResult()
     };
     const pgn = toPGN(state, meta);
@@ -1408,8 +1734,10 @@ let sfCurrent = null;   // job being searched now
 let sfAnalyzing = false; // true while Analyze game uses the engine
 let sfReadyTimer = null;
 
-const SF_DEPTH = 22;          // the bar keeps searching up to this depth
+const SF_DEPTH = 30;          // the bar keeps searching up to this depth
 const SF_ANALYSIS_DEPTH = 14; // depth for the Analyze game review
+const SF_HASH_MB = 128;       // engine hash table size, for fewer repeated searches
+let sfSkill = null;           // current Skill Level option value in the engine
 
 // UCI text for a move, for example "e2e4" or "e7e8q".
 function uciOf(move) {
@@ -1495,7 +1823,9 @@ function sfFail() {
 function onStockfishLine(line) {
     if (!stockfish) return;
     if (line === 'uciok') {
-        stockfish.postMessage('setoption name Hash value 32');
+        stockfish.postMessage('setoption name Hash value ' + SF_HASH_MB);
+        stockfish.postMessage('setoption name Skill Level value 20');
+        sfSkill = 20;
         stockfish.postMessage('isready');
         return;
     }
@@ -1510,7 +1840,7 @@ function onStockfishLine(line) {
         sfCurrent = null;
         if (job) {
             const bestmove = line.split(/\s+/)[1] || null;
-            const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite };
+            const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite, pv: job.lastPv || null };
             if (job.mode === 'bar' && !sfQueue.some(j => j.mode === 'bar')) {
                 evalRunning = false;
                 evalDone = true;
@@ -1528,7 +1858,7 @@ function onStockfishLine(line) {
     const scoreMatch = line.match(/ score (cp|mate) (-?\d+)/);
     if (!depthMatch || !scoreMatch) return;
     const depth = +depthMatch[1];
-    if (depth <= job.shownDepth) return;
+    if (depth < job.shownDepth) return;
     const value = +scoreMatch[2];
     let side;
     if (scoreMatch[1] === 'mate') {
@@ -1537,18 +1867,25 @@ function onStockfishLine(line) {
         side = value;
     }
     const white = job.turn === 'w' ? side : -side;
+    // A principal variation (best line) makes the result more exact, so use it too.
+    const pvMatch = line.match(/ pv (.+)$/);
+    const pv = pvMatch ? pvMatch[1].trim().split(/\s+/) : null;
+    const pvChanged = !!pv && (!job.lastPv || job.lastPv.join(' ') !== pv.join(' '));
+    if (depth === job.shownDepth && white === job.lastWhite && !pvChanged) return;
     job.shownDepth = depth;
     job.lastWhite = white;
+    if (pv) job.lastPv = pv;
     if (job.mode === 'bar') {
         evalShownDepth = depth;
         evalShownScore = white;
         paintEvalBar(white);
+        if (job.state && inReview()) showLiveBestLine(job.state, job.lastPv);
         if (depth >= job.depth && !job.stopSent) {
             job.stopSent = true;
             stockfish.postMessage('stop');
         }
     } else if (job.onUpdate) {
-        job.onUpdate(white, depth);
+        job.onUpdate(white, depth, job.lastPv);
     }
 }
 
@@ -1558,8 +1895,82 @@ function sfStartNext() {
     if (!job) return;
     sfCurrent = job;
     job.stopSent = false;
+    // Weak computer levels use a lower Skill Level; everything else plays at full strength.
+    const skill = job.skill === undefined || job.skill === null ? 20 : job.skill;
+    if (skill !== sfSkill) {
+        stockfish.postMessage('setoption name Skill Level value ' + skill);
+        sfSkill = skill;
+    }
     stockfish.postMessage('position fen ' + job.fen);
-    stockfish.postMessage('go depth ' + job.depth);
+    let go = 'go depth ' + job.depth;
+    if (job.movetime) go += ' movetime ' + job.movetime;
+    stockfish.postMessage(go);
+}
+
+// A copy of a game state, for turning a best line into SAN after the search ends.
+function snapshotState(s) {
+    return {
+        board: cloneBoard(s.board),
+        turn: s.turn,
+        castling: Object.assign({}, s.castling),
+        enPassant: s.enPassant ? { r: s.enPassant.r, c: s.enPassant.c } : null,
+        halfmove: s.halfmove,
+        fullmove: s.fullmove,
+        history: [],
+        keys: s.keys ? s.keys.slice() : []
+    };
+}
+
+// UCI moves from the engine -> SAN moves, for example "e2e4 e7e5" -> "e4 e5".
+function pvToSAN(baseState, uciMoves, maxMoves) {
+    if (!baseState || !uciMoves || uciMoves.length === 0) return '';
+    const s = snapshotState(baseState);
+    const out = [];
+    for (const u of uciMoves.slice(0, maxMoves || 8)) {
+        if (!u || u.length < 4) break;
+        const from = { r: 8 - +u[1], c: FILES.indexOf(u[0]) };
+        const to = { r: 8 - +u[3], c: FILES.indexOf(u[2]) };
+        const promo = u[4] || '';
+        const legal = legalMoves(s);
+        const m = legal.find(x => x.from.r === from.r && x.from.c === from.c && x.to.r === to.r && x.to.c === to.c &&
+            (!x.promotion || x.promotion === promo));
+        if (!m) break;
+        out.push(toSAN(s, m, legal));
+        makeMove(s, m);
+    }
+    return out.join(' ');
+}
+
+// Show the engine's best line in the analysis card while the eval bar searches a variation.
+function showLiveBestLine(baseState, pv) {
+    if (!inReview() || analysisLine.length === 0) return;
+    const line = pvToSAN(baseState, pv, 8);
+    analysisLineEl.textContent = line ? 'Best line: ' + line : '';
+}
+
+// Ask the engine for the computer's move at a strong level. Resolves with { bestmove }.
+function requestEngineMove(shown, level) {
+    return new Promise((resolve, reject) => {
+        const e = level.engine;
+        const job = {
+            fen: toFEN(shown), turn: shown.turn, mode: 'move',
+            skill: e.skill, depth: e.depth, movetime: e.movetime,
+            shownDepth: 0, lastWhite: null, lastPv: null,
+            cancelled: false, stopSent: false,
+            done: resolve, fail: reject
+        };
+        // Stop a running eval bar search, so the computer's move starts right away.
+        sfQueue = sfQueue.filter(j => j.mode !== 'bar');
+        if (sfCurrent && sfCurrent.mode === 'bar') {
+            sfCurrent.cancelled = true;
+            if (!sfCurrent.stopSent) {
+                sfCurrent.stopSent = true;
+                stockfish.postMessage('stop');
+            }
+        }
+        sfQueue.push(job);
+        sfStartNext();
+    });
 }
 
 // Ask the engine for the evaluation of a position on the board. If a search is
@@ -1570,8 +1981,11 @@ function requestStockfish(shown) {
         turn: shown.turn,
         depth: SF_DEPTH,
         mode: 'bar',
+        skill: 20,
         shownDepth: 0,
         lastWhite: 0,
+        lastPv: null,
+        state: inReview() ? snapshotState(shown) : null,
         cancelled: false,
         stopSent: false
     };
@@ -1605,8 +2019,10 @@ function sfEval(fen, turn, depth, onUpdate) {
     return new Promise((resolve, reject) => {
         const job = {
             fen, turn, depth, mode: 'plain',
+            skill: 20,
             shownDepth: 0,
             lastWhite: null,
+            lastPv: null,
             cancelled: false,
             stopSent: false,
             onUpdate,
@@ -1630,12 +2046,19 @@ const EVAL_STAGES = [
 ];
 
 // Draw the bar: White's share from the bottom. White is always at the bottom of the bar.
+let evalPaintKey = '';
 function paintEvalBar(cp) {
     const whitePct = Math.max(3, Math.min(97, 100 / (1 + Math.exp(-cp / 400))));
-    evalFillEl.style.height = whitePct.toFixed(1) + '%';
-    evalTextEl.textContent = formatEval(cp);
-    evalTextEl.className = 'eval-text' + (whitePct > 50 ? ' on-white' : '');
+    const height = whitePct.toFixed(1) + '%';
+    const text = formatEval(cp);
+    const key = height + '|' + text + '|' + evalShownDepth;
     evalBarEl.dataset.depth = String(evalShownDepth);
+    // Skip the DOM work when the bar looks exactly the same as before.
+    if (key === evalPaintKey) return;
+    evalPaintKey = key;
+    evalFillEl.style.height = height;
+    evalTextEl.textContent = text;
+    evalTextEl.className = 'eval-text' + (whitePct > 50 ? ' on-white' : '');
 }
 
 function pauseEval() {
@@ -1704,7 +2127,7 @@ function updateEvalBar() {
     // In the game analysis, show the evaluation that the analysis already found for
     // the position on the board: the starting position, a move position or the final
     // position. No new search is needed.
-    if (!analysisCardEl.hidden && !analyzing && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
+    if (!analysisCardEl.hidden && !analyzing && analysisLine.length === 0 && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
         const ply = viewState ? viewPly : gameMoves.length;
         const cp = ply >= 0 && ply < analysisEvalsWhite.length ? analysisEvalsWhite[ply] : null;
         if (cp !== null && cp !== undefined) {
@@ -1720,8 +2143,11 @@ function updateEvalBar() {
             evalDone = true;
             evalRunning = false;
             evalBarEl.dataset.depth = String(evalShownDepth);
+            updateBestLineText();
             return;
         }
+    } else if (analysisCardEl.hidden) {
+        analysisLineEl.textContent = '';
     }
     const shown = viewState || state;
     const key = hashState(shown) + ':' + shown.turn;
@@ -1777,6 +2203,7 @@ resignBtn.addEventListener('click', () => {
     extraResult = { text: `${colorName(side)} resigned. ${colorName(opposite(side))} wins.`, winner: opposite(side) };
     note = '';
     render();
+    afterGameEnd();
 });
 
 drawBtn.addEventListener('click', () => {
@@ -1785,13 +2212,15 @@ drawBtn.addEventListener('click', () => {
         showDrawOfferDialog();
         return;
     }
-    // The computer plays Black. It accepts a draw when it is not ahead.
-    if (computerAcceptsDraw(state)) {
+    // The computer accepts a draw when it is not ahead.
+    if (computerAcceptsDraw(state, computerColor())) {
         extraResult = { text: 'Draw agreed. Computer accepts.', winner: null };
         note = '';
-    } else {
-        note = 'Computer declines the draw offer.';
+        render();
+        afterGameEnd();
+        return;
     }
+    note = 'Computer declines the draw offer.';
     render();
 });
 
@@ -1816,6 +2245,7 @@ function showDrawOfferDialog() {
         extraResult = { text: 'Draw agreed.', winner: null };
         note = '';
         render();
+        afterGameEnd();
     });
     const decline = document.createElement('button');
     decline.type = 'button';
@@ -1869,8 +2299,9 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         states.push(childState(s, applyMove(s, legalMove)));
     }
     const total = playedMoves.length;
-    if (total === 0) return { rows: [], accuracy: { w: null, b: null }, evalsWhite: [] };
+    if (total === 0) return { rows: [], accuracy: { w: null, b: null }, evalsWhite: [], bestLines: [] };
     const evals = new Array(total + 1).fill(null);
+    const bestLines = new Array(total + 1).fill('');
     for (let i = 0; i <= total; i++) {
         if (isCancelled()) throw new Error('cancelled');
         const s = states[i];
@@ -1894,6 +2325,7 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
                 side: s.turn === 'w' ? white : -white,
                 best: res.bestmove
             };
+            bestLines[i] = res.pv && res.pv.length ? pvToSAN(states[i], res.pv, 8) : '';
         }
         if (onProgress) onProgress(i + 1, total + 1, 0);
     }
@@ -1917,17 +2349,17 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label });
     }
     const accuracy = computeAccuracy(evals.map(e => e.white));
-    return { rows, accuracy, evalsWhite: evals.map(e => e.white) };
+    return { rows, accuracy, evalsWhite: evals.map(e => e.white), bestLines };
 }
 
 // Rate the game with the built-in search and keep the White evaluation of every
 // position: the start position, then the position after each move.
 function analyzeGameBuiltIn(moves, rows) {
-    if (moves.length === 0 || rows.length === 0) return { rows, accuracy: null, evalsWhite: null };
+    if (moves.length === 0 || rows.length === 0) return { rows, accuracy: null, evalsWhite: null, bestLines: null };
     const level = { depth: 3, time: 4000 };
     const evalsWhite = [evaluatePosition(createInitialState(), level)];
     for (const row of rows) evalsWhite.push(row.evalWhite);
-    return { rows, accuracy: computeAccuracy(evalsWhite), evalsWhite };
+    return { rows, accuracy: computeAccuracy(evalsWhite), evalsWhite, bestLines: null };
 }
 
 analyzeBtn.addEventListener('click', () => {
@@ -1938,6 +2370,8 @@ analyzeBtn.addEventListener('click', () => {
     analysisRows = [];
     analysisAccuracy = null;
     analysisEvalsWhite = null;
+    analysisLines = [];
+    analysisLine = [];
     analysisEngine = '';
     analysisFlipped = false;
     viewState = null;
@@ -1972,6 +2406,7 @@ analyzeBtn.addEventListener('click', () => {
             analysisRows = result.rows;
             analysisAccuracy = result.accuracy;
             analysisEvalsWhite = result.evalsWhite;
+            analysisLines = result.bestLines || [];
             analysisEngine = 'Stockfish';
         }).catch(() => {
             if (token !== analysisToken) return;
@@ -1980,6 +2415,7 @@ analyzeBtn.addEventListener('click', () => {
             analysisRows = builtIn.rows;
             analysisAccuracy = builtIn.accuracy;
             analysisEvalsWhite = builtIn.evalsWhite;
+            analysisLines = [];
             analysisEngine = '';
         }).then(() => {
             if (token !== analysisToken) return;
@@ -1990,6 +2426,7 @@ analyzeBtn.addEventListener('click', () => {
         analysisRows = builtIn.rows;
         analysisAccuracy = builtIn.accuracy;
         analysisEvalsWhite = builtIn.evalsWhite;
+        analysisLines = [];
         analysisEngine = '';
         finish();
     }
@@ -2035,7 +2472,7 @@ function renderAnalysis() {
             `${plural(c.book, 'book move', 'book moves')}`;
     };
     const playerName = side => {
-        if (mode === 'pvc') return side === 'w' ? 'Player' : `Computer (${computerLevel.rating})`;
+        if (mode === 'pvc') return side === playerColor ? 'Player' : `Computer (${computerLevel.rating})`;
         return colorName(side);
     };
     let accuracyText = '';
@@ -2053,41 +2490,115 @@ analysisFlipBtn.addEventListener('click', () => {
     render();
 });
 
+// Build the review position: the game up to viewPly, then the moves played on
+// the analysis board (the variation).
+function rebuildViewState() {
+    const s = createInitialState();
+    for (let i = 0; i < viewPly && i < gameMoves.length; i++) makeMove(s, gameMoves[i]);
+    for (const m of analysisLine) makeMove(s, m);
+    viewState = s;
+    if (analysisLine.length > 0) lastMove = analysisLine[analysisLine.length - 1];
+    else if (viewPly > 0) lastMove = gameMoves[viewPly - 1];
+    else lastMove = null;
+}
+
+// Note for the reviewed position, with its evaluation from the analysis.
+function reviewNote() {
+    const cp = analysisEvalsWhite && analysisEvalsWhite[viewPly];
+    let text = `Reviewing move ${viewPly} of ${gameMoves.length}.` +
+        (cp === null || cp === undefined ? '' : ` Eval: ${formatEval(cp)}.`);
+    if (analysisLine.length > 0) text += ` Variation: ${viewState.history.slice(viewPly).join(' ')}.`;
+    return text;
+}
+
+// Show the best line for the reviewed position: the line the analysis found, or
+// the live line while a variation is on the board.
+function updateBestLineText() {
+    if (!inReview()) {
+        analysisLineEl.textContent = '';
+        return;
+    }
+    if (analysisLine.length > 0) return; // the live eval bar updates it
+    const ply = viewState ? viewPly : gameMoves.length;
+    const line = analysisLines[ply];
+    analysisLineEl.textContent = line ? 'Best line: ' + line : '';
+}
+
 // Replay the game up to `plies` moves and show that position on the board.
 function showAnalysisPosition(plies) {
-    let s = createInitialState();
-    for (let i = 0; i < plies && i < gameMoves.length; i++) {
-        const applied = applyMove(s, gameMoves[i]);
-        s = {
-            board: applied.board,
-            turn: applied.movedColor === 'w' ? 'b' : 'w',
-            castling: applied.castling,
-            enPassant: applied.enPassant,
-            halfmove: applied.halfmove,
-            fullmove: s.fullmove,
-            history: []
-        };
-    }
-    viewState = s;
-    viewPly = plies;
+    viewPly = Math.max(0, Math.min(gameMoves.length, plies));
+    analysisLine = [];
+    rebuildViewState();
     selected = null;
     legalForSelected = [];
-    const cp = analysisEvalsWhite && analysisEvalsWhite[plies];
-    note = `Reviewing move ${plies} of ${gameMoves.length}.` +
-        (cp === null || cp === undefined ? '' : ` Eval: ${formatEval(cp)}.`);
+    note = reviewNote();
     render();
     renderAnalysis();
+    updateBestLineText();
+}
+
+// Play a move on the analysis board. It is a variation only; the game does not change.
+function playAnalysisMove(move) {
+    if (!viewState) return;
+    const capturedPiece = viewState.board[move.to.r][move.to.c] || (move.enPassant ? {} : null);
+    const legal = legalMoves(viewState);
+    const legalMove = legal.find(m => sameMove(m, move));
+    if (!legalMove) return;
+    const copy = {
+        from: { r: legalMove.from.r, c: legalMove.from.c },
+        to: { r: legalMove.to.r, c: legalMove.to.c },
+        promotion: legalMove.promotion,
+        enPassant: legalMove.enPassant,
+        double: legalMove.double,
+        castle: legalMove.castle
+    };
+    if (!makeMove(viewState, copy)) return;
+    analysisLine.push(copy);
+    lastMove = { from: copy.from, to: copy.to };
+    selected = null;
+    legalForSelected = [];
+    if (copy.castle) playSound('castle');
+    else if (copy.promotion) playSound('promote');
+    else if (capturedPiece) playSound('capture');
+    else playSound('move');
+    const st = getStatus(viewState);
+    if (st === 'check') playSound('check');
+    note = reviewNote();
+    render();
+    renderAnalysis();
+}
+
+// Take back the last move played on the analysis board.
+function popVariation() {
+    if (analysisLine.length === 0) return;
+    analysisLine.pop();
+    rebuildViewState();
+    selected = null;
+    legalForSelected = [];
+    note = reviewNote();
+    render();
+    renderAnalysis();
+    updateBestLineText();
 }
 
 analysisBackBtn.addEventListener('click', () => {
     viewState = null;
     viewPly = -1;
+    analysisLine = [];
+    lastMove = null;
     note = '';
     render();
     if (analysisRows.length > 0) renderAnalysis();
+    updateBestLineText();
+});
+
+analysisStartBtn.addEventListener('click', () => {
+    if (analysisRows.length === 0) return;
+    showAnalysisPosition(0);
 });
 
 // Left and right arrow keys step one move back and forth during the analysis review.
+// In a variation, the left arrow key takes back the last move on the analysis board.
 document.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const tag = e.target && e.target.tagName;
@@ -2096,15 +2607,21 @@ document.addEventListener('keydown', e => {
     if (thinking || pendingPromotion) return;
     if (document.querySelector('.promotion-overlay')) return;
     const step = e.key === 'ArrowLeft' ? -1 : 1;
-    const current = viewState ? viewPly : gameMoves.length;
     e.preventDefault();
+    if (viewState && analysisLine.length > 0) {
+        if (step < 0) popVariation();
+        return;
+    }
+    const current = viewState ? viewPly : gameMoves.length;
     if (viewState && step > 0 && viewPly >= gameMoves.length) {
         // Right arrow at the last move: go back to the finished game.
         viewState = null;
         viewPly = -1;
+        lastMove = null;
         note = '';
         render();
         renderAnalysis();
+        updateBestLineText();
         return;
     }
     const next = Math.max(0, Math.min(gameMoves.length, current + step));

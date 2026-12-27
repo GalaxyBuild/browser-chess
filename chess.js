@@ -459,9 +459,13 @@ const LEVELS = [
     { rating: 1200, depth: 2, time: 100000, random: 0.05, noise: 70 },
     { rating: 1500, depth: 3, time: 100000, random: 0.02, noise: 50 },
     { rating: 1800, depth: 4, time: 100000, random: 0, noise: 25 },
-    { rating: 2100, depth: 6, time: 400, random: 0, noise: 0 },
-    { rating: 2400, depth: 8, time: 1100, random: 0, noise: 0 },
-    { rating: 2700, depth: 10, time: 2400, random: 0, noise: 0 }
+    { rating: 2100, depth: 6, time: 400, random: 0, noise: 0, engine: { skill: 5, depth: 6, movetime: 500 } },
+    { rating: 2400, depth: 8, time: 1100, random: 0, noise: 0, engine: { skill: 10, depth: 9, movetime: 1000 } },
+    { rating: 2700, depth: 10, time: 2400, random: 0, noise: 0, engine: { skill: 15, depth: 12, movetime: 1800 } },
+    { rating: 2800, depth: 11, time: 3200, random: 0, noise: 0, engine: { skill: 18, depth: 16, movetime: 2500 } },
+    { rating: 2900, depth: 12, time: 4000, random: 0, noise: 0, engine: { skill: 20, depth: 20, movetime: 3500 } },
+    { rating: 3000, depth: 13, time: 5000, random: 0, noise: 0, engine: { skill: 20, depth: 25, movetime: 5000 } },
+    { rating: 3200, depth: 14, time: 7000, random: 0, noise: 0, engine: { skill: 20, depth: 30, movetime: 7000 } }
 ];
 
 const PIECE_VALUES = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
@@ -868,6 +872,12 @@ function pickComputerMove(state, level, rand) {
         return bestMove;
     }
 
+    // Levels that use Stockfish in the browser fall back to a shorter built-in
+    // search here (and when the engine cannot start).
+    if (level.engine) {
+        return searchBestMove(state, { depth: Math.min(level.depth || 8, 8), time: Math.min(level.time || 2000, 1500) }, moves).move;
+    }
+
     return searchBestMove(state, level, moves).move;
 }
 
@@ -883,10 +893,12 @@ function evaluatePosition(state, level) {
     return state.turn === 'w' ? result.score : -result.score;
 }
 
-// In Player vs Computer the computer plays Black. It accepts a draw when it is not ahead
-// (White's evaluation is 0 or more) and declines when it is winning.
-function computerAcceptsDraw(state) {
-    return evaluatePosition(state, { depth: 2, time: 600 }) >= 0;
+// The computer accepts a draw when it is not ahead and declines when it is winning.
+// `color` is the computer's color (default Black, where White's evaluation 0 or more
+// means the computer is not ahead).
+function computerAcceptsDraw(state, color) {
+    const white = evaluatePosition(state, { depth: 2, time: 600 });
+    return (color === 'w' ? white <= 0 : white >= 0);
 }
 
 // The computer offers a draw when the position is nearly equal.
@@ -899,6 +911,8 @@ function computerOffersDraw(state) {
 // In Node the opening book comes from book.js. In the browser, book.js defines OPENING_BOOK first.
 if (typeof module !== 'undefined' && module.exports) {
     globalThis.OPENING_BOOK = require('./book.js');
+    const bookModule = require('./book.js');
+    globalThis.OPENING_NAMES = (bookModule && bookModule.OPENING_NAMES) || (typeof OPENING_NAMES !== 'undefined' ? OPENING_NAMES : {});
 }
 
 // Every prefix of every book line, for quick lookup by the SAN moves played so far.
@@ -913,6 +927,18 @@ const BOOK_PREFIXES = (function () {
 
 function isBookMove(sanMoves) {
     return BOOK_PREFIXES.has(sanMoves.join(' '));
+}
+
+// Name of the opening for a list of SAN moves, for example "Sicilian Defense: Najdorf Variation".
+// Uses the longest move list that has a name. Returns '' when no opening matches.
+function openingNameFor(sanMoves) {
+    const names = typeof OPENING_NAMES !== 'undefined' ? OPENING_NAMES : null;
+    if (!names) return '';
+    for (let i = sanMoves.length; i > 0; i--) {
+        const key = sanMoves.slice(0, i).join(' ');
+        if (Object.prototype.hasOwnProperty.call(names, key)) return names[key];
+    }
+    return '';
 }
 
 // Label for one move in the analysis. A book move stays Book unless it loses a
@@ -1117,6 +1143,6 @@ if (typeof module !== 'undefined' && module.exports) {
         legalMoves, makeMove, toSAN, getStatus, positionKey,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
-        OPENING_BOOK, isBookMove, toPGN
+        OPENING_BOOK, isBookMove, openingNameFor, toPGN
     };
 }
