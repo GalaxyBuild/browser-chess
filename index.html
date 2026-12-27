@@ -3109,24 +3109,46 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         }
         if (onProgress) onProgress(i + 1, total + 1, 0);
     }
-    // For a move that offers a piece, look at the position after the other side
-    // takes it. That shows if the offer is a trap (the move is labeled Tricky).
+    // Trap check: for a move that can be Brilliant or Tricky, find its tempting
+    // replies for the other side (captures that look good, or checks that look
+    // safe) and evaluate the position after each one. If a tempting reply is bad
+    // for the other side, the move is Tricky. The offered piece does not have to
+    // be the moved piece, and a Tricky move does not need a sacrifice.
     const trapEvals = new Array(total).fill(null);
+    const sacrifices = new Array(total).fill(false);
+    const bookSans = [];
     for (let i = 0; i < total; i++) {
-        if (!sacrificeOffer(states[i], playedMoves[i])) continue;
-        const cap = temptingCapture(states[i], playedMoves[i]);
-        if (!cap) continue;
-        const trapState = childState(cap.after, applyMove(cap.after, cap.move));
-        if (isCancelled()) throw new Error('cancelled');
-        const moverColor = states[i].turn;
-        if (legalMoves(trapState).length === 0) {
-            trapEvals[i] = isKingInCheck(trapState.board, trapState.turn) ? -MATE_SCORE : 0;
-            continue;
+        const s = states[i];
+        bookSans.push(sans[i]);
+        const inBook = isBookMove(bookSans);
+        const mover = s.turn;
+        const before = evals[i];
+        const after = evals[i + 1];
+        const beforeForMover = before.side;
+        const afterForMover = mover === 'w' ? after.white : -after.white;
+        let loss = beforeForMover - afterForMover;
+        if (!isFinite(loss) || loss < 0) loss = 0;
+        if (loss > MATE_SCORE) loss = MATE_SCORE;
+        const wasBest = !!before.best && before.best === uciOf(playedMoves[i]);
+        if (inBook && loss < LABEL_MISTAKE) continue;
+        if (loss > LABEL_GOOD || afterForMover < -LABEL_GOOD) continue;
+        sacrifices[i] = temptingReplies(s, playedMoves[i]).length > 0;
+        if (wasBest) continue; // only Brilliant can apply; no trap check is needed
+        let bestTrap = null;
+        for (const cand of trapCandidates(s, playedMoves[i], 3)) {
+            if (isCancelled()) throw new Error('cancelled');
+            let moverEval;
+            if (legalMoves(cand.state).length === 0) {
+                moverEval = isKingInCheck(cand.state.board, cand.state.turn) ? -MATE_SCORE : 0;
+            } else {
+                const trapRes = await sfEval(toFEN(cand.state), cand.state.turn, SF_ANALYSIS_DEPTH, () => {});
+                if (isCancelled()) throw new Error('cancelled');
+                const trapWhite = trapRes.white == null ? 0 : trapRes.white;
+                moverEval = mover === 'w' ? trapWhite : -trapWhite;
+            }
+            if (bestTrap === null || moverEval > bestTrap) bestTrap = moverEval;
         }
-        const trapRes = await sfEval(toFEN(trapState), trapState.turn, SF_ANALYSIS_DEPTH, () => {});
-        if (isCancelled()) throw new Error('cancelled');
-        const trapWhite = trapRes.white == null ? 0 : trapRes.white;
-        trapEvals[i] = moverColor === 'w' ? trapWhite : -trapWhite;
+        trapEvals[i] = bestTrap;
     }
     const rows = [];
     const playedSans = [];
@@ -3144,9 +3166,8 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         if (!isFinite(loss) || loss < 0) loss = 0;
         if (loss > MATE_SCORE) loss = MATE_SCORE;
         const wasBest = !!before.best && before.best === uciOf(playedMoves[i]);
-        const sacrifice = sacrificeOffer(s, playedMoves[i]);
         const label = moveLabel(loss, wasBest, inBook, {
-            before: beforeForMover, after: afterForMover, sacrifice, trapEval: trapEvals[i]
+            before: beforeForMover, after: afterForMover, sacrifice: sacrifices[i], trapEval: trapEvals[i]
         });
         rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label });
     }

@@ -1043,56 +1043,141 @@ function openingNameFor(sanMoves) {
     return '';
 }
 
-// The other side's cheapest capture of the moved piece on its new square, or null.
-// Returns { move, value, after }: the reply, the value of the capturing piece and
-// the position after the move (the other side to move).
-function temptingCapture(state, move) {
-    const next = applyMove(state, move);
-    const after = childState(state, next);
-    const moved = after.board[move.to.r][move.to.c];
-    if (!moved || moved.type === 'k') return null;
-    let best = null;
-    let bestValue = Infinity;
-    for (const reply of legalMoves(after)) {
-        if (reply.to.r !== move.to.r || reply.to.c !== move.to.c) continue;
-        const capturer = after.board[reply.from.r][reply.from.c];
-        if (!capturer) continue;
-        const value = PIECE_VALUES[capturer.type];
-        if (value < bestValue) {
-            bestValue = value;
-            best = reply;
-        }
+// The cheapest legal capturer of the piece on square (r, c) in `state`, or null
+// when nothing can take it. The value of a king capturer is 0, because a king
+// cannot be taken back.
+function cheapestRecapture(state, r, c) {
+    let value = null;
+    for (const m of legalMoves(state)) {
+        if (m.to.r !== r || m.to.c !== c) continue;
+        const p = state.board[m.from.r][m.from.c];
+        if (!p) continue;
+        const v = p.type === 'k' ? 0 : PIECE_VALUES[p.type];
+        if (value === null || v < value) value = v;
     }
-    return best ? { move: best, value: bestValue, after } : null;
+    return value;
 }
 
-// True when the move puts the moved piece where the other side can take it with a
-// piece of lower value (a pawn takes a knight, a bishop takes a rook, and so on).
-// A capture that wins material (a bishop takes a queen) is not a sacrifice offer.
-function sacrificeOffer(state, move) {
-    const cap = temptingCapture(state, move);
-    if (!cap) return false;
-    const moved = cap.after.board[move.to.r][move.to.c];
+// Material (centipawns) that the side to move appears to win by the legal capture
+// `move`: the value of the captured piece, minus the value of the capturing piece
+// when the other side can take it back, or the full piece when it is undefended.
+// This is only the static count; tactics are not part of it.
+function staticCaptureGain(state, move) {
+    const victim = state.board[move.to.r][move.to.c];
+    const capturer = state.board[move.from.r][move.from.c];
+    if (!victim || !capturer || victim.type === 'k') return 0;
+    const reply = childState(state, applyMove(state, move));
+    const back = cheapestRecapture(reply, move.to.r, move.to.c);
+    return PIECE_VALUES[victim.type] - (back === null ? 0 : PIECE_VALUES[capturer.type]);
+}
+
+// Captures for the other side after `move` that win material by the static
+// count. This covers any of the mover's pieces, not only the moved piece (a
+// knight left for a pawn, a piece that became undefended, and so on). A moved
+// piece that just won material is not a sacrifice offer, so its recapture is
+// left out. With `lowerOnly`, only captures by a piece of lower value than the
+// victim count (a pawn takes a knight, a king takes a piece, and so on): that is
+// what makes an offer a sacrifice. Returns [{ move, gain, after, state }], best
+// gain first: `after` is the position with the other side to move, `state` the
+// position after the reply.
+function captureReplies(state, move, lowerOnly) {
+    const after = childState(state, applyMove(state, move));
+    const moved = after.board[move.to.r][move.to.c];
     const target = state.board[move.to.r][move.to.c];
-    const captured = target ? PIECE_VALUES[target.type] : (move.enPassant ? PIECE_VALUES.p : 0);
-    return cap.value < PIECE_VALUES[moved.type] && captured < PIECE_VALUES[moved.type];
+    const capturedValue = target ? PIECE_VALUES[target.type] : (move.enPassant ? PIECE_VALUES.p : 0);
+    const replies = [];
+    for (const reply of legalMoves(after)) {
+        const victim = after.board[reply.to.r][reply.to.c];
+        if (!victim || victim.color !== state.turn || victim.type === 'k') continue;
+        const capturer = after.board[reply.from.r][reply.from.c];
+        if (!capturer) continue;
+        const capturerValue = capturer.type === 'k' ? 0 : PIECE_VALUES[capturer.type];
+        if (lowerOnly && capturerValue >= PIECE_VALUES[victim.type]) continue;
+        const isMovedPiece = victim === moved && reply.to.r === move.to.r && reply.to.c === move.to.c;
+        if (isMovedPiece && capturedValue >= PIECE_VALUES[victim.type]) continue;
+        const gain = staticCaptureGain(after, reply);
+        if (gain <= 0) continue;
+        replies.push({ move: reply, gain, after, state: childState(after, applyMove(after, reply)) });
+    }
+    replies.sort((x, y) => y.gain - x.gain);
+    return replies;
+}
+
+// Offers of material: tempting captures after `move` by a piece of lower value
+// than the one it takes. See captureReplies.
+function temptingReplies(state, move) {
+    return captureReplies(state, move, true);
+}
+
+// The other side's best tempting capture of the moved piece on its new square, or
+// null. Returns { move, value, after }: the reply, the value of the capturing
+// piece and the position after the move (the other side to move).
+function temptingCapture(state, move) {
+    const list = temptingReplies(state, move);
+    for (const item of list) {
+        if (item.move.to.r !== move.to.r || item.move.to.c !== move.to.c) continue;
+        const capturer = item.after.board[item.move.from.r][item.move.from.c];
+        return { move: item.move, value: capturer ? (capturer.type === 'k' ? 0 : PIECE_VALUES[capturer.type]) : 0, after: item.after };
+    }
+    return null;
+}
+
+// True when the move leaves any of the mover's pieces where the other side can
+// take it and appear to win material: a pawn takes a knight, a piece is left
+// undefended, and so on. The offered piece does not have to be the moved piece.
+function sacrificeOffer(state, move) {
+    return temptingReplies(state, move).length > 0;
+}
+
+// Replies for the other side after `move` that can spring a trap: first the
+// tempting captures (see temptingReplies), then checks that do not just lose the
+// checking piece. Returns up to `limit` replies: [{ move, capture, after, state }].
+// `state` is the position after the reply, with the mover to move.
+function trapCandidates(state, move, limit) {
+    limit = limit || 3;
+    const caps = captureReplies(state, move, false);
+    const after = caps.length ? caps[0].after : childState(state, applyMove(state, move));
+    const out = [];
+    for (const cap of caps) {
+        if (out.length >= limit) break;
+        out.push({ move: cap.move, capture: true, after: cap.after, state: cap.state });
+    }
+    if (out.length >= limit) return out;
+    for (const reply of legalMoves(after)) {
+        if (out.length >= limit) break;
+        if (after.board[reply.to.r][reply.to.c]) continue; // captures are above
+        const replyState = childState(after, applyMove(after, reply));
+        if (!isKingInCheck(replyState.board, replyState.turn)) continue;
+        // A check that simply loses the checking piece is not tempting.
+        let losesChecker = false;
+        for (const take of legalMoves(replyState)) {
+            if (take.to.r !== reply.to.r || take.to.c !== reply.to.c) continue;
+            if (staticCaptureGain(replyState, take) > 0) { losesChecker = true; break; }
+        }
+        if (losesChecker) continue;
+        out.push({ move: reply, capture: false, after, state: replyState });
+    }
+    return out;
 }
 
 // Label for one move in the analysis. `loss` is the score the mover gave up, in
 // centipawns (100 = one pawn). `extra` is optional and holds: before and after,
-// the mover's evaluation before and after the move; sacrifice, true for a
-// sacrifice offer; trapEval, the mover's evaluation after the other side takes
-// the offered piece.
+// the mover's evaluation before and after the move; sacrifice, true when the move
+// leaves any of the mover's pieces for a tempting capture; trapEval, the mover's
+// best evaluation after a tempting reply of the other side (a capture that looks
+// good, or a check that looks safe) that springs a trap.
 // Limits on loss: Excellent up to 20, Good up to 50, Inaccuracy up to 120,
 // Mistake up to 300, Blunder above 300.
 // Book: a known opening move with loss below 300.
 // Miss: the mover had a forced mate, or a winning game (at least +300), and the
 // move lets it go (no forced mate after, or the win falls under +100).
-// Brilliant: a sacrifice with loss up to 20 that keeps at least an equal game
-// (after at least -20), when the mover was not already clearly winning (under +500).
-// Tricky: a sacrifice that is not brilliant, with loss up to 50 and at least an
-// equal game, where the tempting capture of the offered piece is bad for the other
-// side (taking it leaves the mover at least 300 better than the move itself).
+// Brilliant: a sacrifice (of the moved piece or of any other piece) with loss up
+// to 20 that keeps at least an equal game (after at least -20), when the mover
+// was not already clearly winning (under +500).
+// Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
+// game, that sets a trap: a tempting reply of the other side (a capture that
+// looks good, or a check that looks safe) is bad for them by at least 300. It
+// does not need a sacrifice.
 const LABEL_EXCELLENT = 20;
 const LABEL_GOOD = 50;
 const LABEL_INACCURACY = 120;
@@ -1114,11 +1199,9 @@ function moveLabel(loss, wasBest, inBook, extra) {
         if (hadMate && !hasMate && after > -mateLimit) return 'Miss';
         if (!hadMate && before >= LABEL_WIN && after < LABEL_WIN_GONE && loss >= LABEL_INACCURACY) return 'Miss';
     }
-    if (extra.sacrifice) {
-        if (loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
-        if (!wasBest && loss <= LABEL_GOOD && after >= -LABEL_GOOD &&
-            typeof extra.trapEval === 'number' && extra.trapEval >= after + LABEL_TRAP_GAIN) return 'Tricky';
-    }
+    if (extra.sacrifice && loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
+    if (!wasBest && loss <= LABEL_GOOD && after >= -LABEL_GOOD &&
+        typeof extra.trapEval === 'number' && extra.trapEval >= after + LABEL_TRAP_GAIN) return 'Tricky';
     if (wasBest) return 'Best';
     if (loss >= LABEL_MISTAKE) return 'Blunder';
     if (loss >= LABEL_INACCURACY) return 'Mistake';
@@ -1238,17 +1321,17 @@ function analyzeGame(moves, depth) {
         if (loss > MATE_SCORE) loss = MATE_SCORE;
 
         // A sacrifice offer: look at the position after the other side takes it.
-        const sacrifice = sacrificeOffer(s, legalMove);
+        const sacrifice = temptingReplies(s, legalMove).length > 0;
         let trapEval = null;
-        if (sacrifice) {
-            const cap = temptingCapture(s, legalMove);
-            if (cap) {
-                const trapState = childState(cap.after, applyMove(cap.after, cap.move));
-                if (legalMoves(trapState).length === 0) {
-                    trapEval = isKingInCheck(trapState.board, trapState.turn) ? -MATE_SCORE : 0;
+        if (!wasBest && !(inBook && loss < LABEL_MISTAKE) && loss <= LABEL_GOOD && afterForMover >= -LABEL_GOOD) {
+            for (const cand of trapCandidates(s, legalMove, 3)) {
+                let moverEval;
+                if (legalMoves(cand.state).length === 0) {
+                    moverEval = isKingInCheck(cand.state.board, cand.state.turn) ? -MATE_SCORE : 0;
                 } else {
-                    trapEval = searchBestMove(trapState, level).score;
+                    moverEval = searchBestMove(cand.state, level).score;
                 }
+                if (trapEval === null || moverEval > trapEval) trapEval = moverEval;
             }
         }
         const label = moveLabel(loss, wasBest, inBook, {
@@ -1400,7 +1483,7 @@ if (typeof module !== 'undefined' && module.exports) {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
         legalMoves, makeMove, premoveLegalMoves, toSAN, getStatus, positionKey,
-        temptingCapture, sacrificeOffer,
+        temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN,

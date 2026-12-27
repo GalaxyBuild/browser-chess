@@ -8,7 +8,8 @@ const {
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
-    temptingCapture, sacrificeOffer, MATE_SCORE, DRAW_OFFER_CP, computerThinkTime
+    temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
+    MATE_SCORE, DRAW_OFFER_CP, computerThinkTime
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -948,5 +949,72 @@ for (let i = 0; i < 60; i++) {
     left = left - t;
     assert.ok(left > 0, 'time is left after move ' + (i + 1) + ' of 1+0');
 }
+
+
+// 65. Expanded Brilliant and Tricky.
+// Brilliant: the sacrifice can be a piece that was NOT moved.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][2] = { type: 'n', color: 'w' }; // knight c3
+s.board[4][1] = { type: 'p', color: 'b' }; // pawn b4 attacks c3
+s.board[7][3] = { type: 'q', color: 'w' };
+const qd2 = { from: { r: 7, c: 3 }, to: { r: 6, c: 3 } };
+assert.strictEqual(sacrificeOffer(s, qd2), true, 'Qd2 leaves the knight c3 for the pawn b4: a sacrifice offer without moving the knight');
+const qd2Offers = temptingReplies(s, qd2);
+assert.strictEqual(qd2Offers.length, 1, 'one tempting capture: b4xc3');
+assert.deepStrictEqual(qd2Offers[0].move.to, { r: 5, c: 2 }, 'the tempting capture is b4xc3');
+assert.strictEqual(qd2Offers[0].gain, 220, 'the pawn wins 220 centipawns by taking the knight (320 minus the pawn)');
+assert.strictEqual(moveLabel(5, false, false, { before: 50, after: 45, sacrifice: true }), 'Brilliant', 'a sound offer of another piece is Brilliant');
+// A capture that wins a queen is not a sacrifice offer when a pawn can be taken.
+// (Legal's mate: 5...Bxd1 wins the queen, and 6.Nxf7 takes a pawn.)
+const legalRows = analyzeGame(movesFromSAN(['e4', 'e5', 'Nf3', 'd6', 'Bc4', 'Bg4', 'Nc3', 'g6', 'Nxe5', 'Bxd1', 'Bxf7+', 'Ke7', 'Nd5#']), 3);
+assert.notStrictEqual(legalRows.find(r => r.san === 'Bxd1').label, 'Brilliant', '...Bxd1 wins a queen and is not Brilliant');
+assert.strictEqual(legalRows.find(r => r.san === 'Nd5#').label, 'Best', 'Nd5# is Best');
+// Tricky: a trap does not need a sacrifice. A tempting reply of the other side
+// (a capture that looks good, or a safe-looking check) that loses makes it Tricky.
+assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: false, trapEval: 500 }), 'Tricky', 'a trap without a sacrifice is Tricky');
+assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: false, trapEval: 370 }), 'Tricky', 'a trap gain of exactly 300 is Tricky');
+assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: false, trapEval: 369 }), 'Good', 'a trap gain under 300 is not Tricky');
+assert.strictEqual(moveLabel(60, false, false, { before: 100, after: 40, sacrifice: false, trapEval: 900 }), 'Inaccuracy', 'a trap that loses more than 50 is not Tricky');
+assert.strictEqual(moveLabel(30, true, false, { before: 100, after: 70, sacrifice: false, trapEval: 500 }), 'Best', 'the best move is not Tricky');
+// Trap candidates: all profitable captures (not only lower-value ones), then
+// checks that do not just lose the checking piece.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[5][2] = { type: 'n', color: 'w' };
+s.board[4][1] = { type: 'p', color: 'b' };
+s.board[7][3] = { type: 'q', color: 'w' };
+const trapList = trapCandidates(s, qd2, 3);
+assert.strictEqual(trapList.length, 1, 'one trap candidate: the capture of the knight');
+assert.strictEqual(trapList[0].capture, true, 'the first trap candidate is a capture');
+assert.strictEqual(trapList[0].state.turn, 'w', 'after the reply it is White (the mover) to move');
+// A position where Black has a safe-looking check after a quiet White move.
+s = emptyState('w');
+s.board[7][6] = { type: 'k', color: 'w' };
+s.board[6][5] = { type: 'p', color: 'w' };
+s.board[6][6] = { type: 'p', color: 'w' };
+s.board[6][7] = { type: 'p', color: 'w' };
+s.board[0][6] = { type: 'k', color: 'b' };
+s.board[1][5] = { type: 'p', color: 'b' };
+s.board[1][6] = { type: 'p', color: 'b' };
+s.board[1][7] = { type: 'p', color: 'b' };
+s.board[0][0] = { type: 'r', color: 'b' };
+s.board[3][0] = { type: 'q', color: 'b' }; // black queen a5
+s.board[6][2] = { type: 'q', color: 'w' }; // white queen c2
+s.board[6][0] = { type: 'p', color: 'w' };
+const a3 = { from: { r: 6, c: 0 }, to: { r: 5, c: 0 } };
+const trapList2 = trapCandidates(s, a3, 3);
+assert.ok(trapList2.some(c => c.capture), 'a tempting capture (Qxa3) is a trap candidate');
+const checkCand = trapList2.find(c => !c.capture);
+assert.ok(checkCand, 'a safe-looking check (Qa1+) is a trap candidate');
+assert.deepStrictEqual(checkCand.move.to, { r: 7, c: 4 }, 'the check is Qa5-a1+');
+assert.strictEqual(checkCand.state.turn, 'w', 'after the check it is White to move');
+// captureReplies: lowerOnly keeps only captures by a lower-value piece.
+const all = captureReplies(s, a3, false);
+assert.ok(all.length >= 1 && all.every(c => c.gain > 0), 'all profitable captures have a positive static gain');
+assert.ok(temptingReplies(s, a3).every(c => c.move.to.r === 5 && c.move.to.c === 0), 'the only sacrifice offer is the lower-value capture Qxa3');
+assert.strictEqual(staticCaptureGain(all[0].after, all[0].move), all[0].gain, 'staticCaptureGain gives the same gain as the reply');
 
 console.log('All chess rule tests passed.');
