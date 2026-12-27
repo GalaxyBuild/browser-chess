@@ -2241,6 +2241,7 @@ function showPromotionDialog() {
             pendingPromotion = null;
             overlay.remove();
             if (pick.premove) setPremove(move);
+            else if (viewState) playAnalysisMove(move);
             else doMove(move);
         });
         dialog.appendChild(btn);
