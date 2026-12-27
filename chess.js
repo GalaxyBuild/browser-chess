@@ -455,31 +455,46 @@ function engineClockBudget(movetime, remaining, inc) {
     return Math.min(avail, Math.max(10, Math.round(budget)));
 }
 
-// Typical time (ms) the computer takes for one move in a game with a clock.
-// Bullet games are fast, Blitz is slower, Rapid and Classical are slower still.
-// The increment adds a share. `rand` is an optional number from 0 to 1: it
-// spreads the times so the computer does not always use the same time. The
-// result stays inside `movetime` (the level's own limit) and inside the time
-// left, so the computer does not lose on time. The rating itself does not
-// change: the level's depth and Skill Level stay the same.
-const THINK_BASE_MS = { Bullet: 220, Blitz: 900, Rapid: 2500, Classical: 4000 };
-const THINK_INC_SHARE = { Bullet: 0.15, Blitz: 0.4, Rapid: 0.4, Classical: 0.4 };
+// Time (ms) the computer takes for one move in a game with a clock, made to
+// look more like a human player. Most moves are quick, and now and then there
+// is a longer think: the spread is skewed, so a few moves take much longer
+// than the rest. Bullet is fast, Blitz is slower, Rapid and Classical are
+// slower still. `rand` (0 to 1) picks the spread. `options` can give the
+// number of legal moves and whether the side to move is in check: the computer
+// thinks a little longer in busy positions or in check. The result stays
+// inside `movetime` (the level's own limit) and inside the time left, so the
+// computer does not lose on time, and it keeps time for the rest of the game.
+// The rating itself does not change: the level's depth and Skill Level stay
+// the same.
+const THINK_BASE_MS = { Bullet: 150, Blitz: 750, Rapid: 2000, Classical: 3000 };
 const THINK_RESERVE_MS = 150;
-function computerThinkTime(remaining, inc, category, movetime, rand) {
+const THINK_MOVES_LEFT = 30; // rough number of moves the computer still has to play
+function computerThinkTime(remaining, inc, category, movetime, rand, options) {
     const base = THINK_BASE_MS[category] || THINK_BASE_MS.Blitz;
-    const share = THINK_INC_SHARE[category] || 0.4;
     const r = typeof rand === 'number' ? Math.min(1, Math.max(0, rand)) : Math.random();
+    const opts = options || {};
     const incMs = Math.max(0, inc);
-    let think = base * (0.6 + 0.7 * r) + incMs * share;
+    // Skewed spread: 0.25x at the low end, 5x at the top. Many short moves and
+    // a few long thinks, not a flat range.
+    const shape = 0.25 + 4.75 * r * r * r;
+    // A position with many legal moves takes a little longer; a check too.
+    let posFactor = 1;
+    if (typeof opts.legalMoves === 'number') {
+        const n = Math.min(40, Math.max(2, opts.legalMoves));
+        posFactor = 0.7 + 0.6 * (n / 40);
+    }
+    if (opts.inCheck) posFactor *= 1.2;
+    let think = base * shape * posFactor;
+    // A long think can use part of the increment, like a human player does.
+    think += incMs * 0.35 * r * r;
     const avail = Math.max(0, remaining - THINK_RESERVE_MS);
     if (avail <= 0) return 10;
-    if (remaining < 20000) {
-        // Low on time: think less, and use only a part of the increment.
-        think = Math.min(think, avail * 0.1 + incMs * share * 0.5);
-    }
-    think = Math.min(think, avail * 0.25);
+    // Keep time for the rest of the game: about one move out of 30, plus half
+    // of the increment. When time is low, think much less.
+    let cap = avail / THINK_MOVES_LEFT + incMs * 0.5;
+    if (remaining < 20000) cap = Math.min(cap, avail * 0.1 + incMs * 0.3);
+    think = Math.min(think, cap, avail * 0.25, avail);
     if (movetime > 0) think = Math.min(think, movetime);
-    think = Math.min(think, avail);
     return Math.max(10, Math.round(think));
 }
 

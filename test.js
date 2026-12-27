@@ -924,12 +924,26 @@ assert.ok(tz > tb * 2 && tz <= 2000, 'Blitz is slower than Bullet (got ' + tz + 
 assert.ok(tr > tz * 1.5, 'Rapid is slower than Blitz (got ' + tr + 'ms)');
 assert.ok(tcl > tr, 'Classical is slower than Rapid (got ' + tcl + 'ms)');
 const t53 = computerThinkTime(300000, 3000, 'Blitz', 7000, 0.5);
-assert.ok(t53 >= 1400 && t53 <= 3000, '5+3 is about 1.5 to 3 seconds per move (got ' + t53 + 'ms)');
+assert.ok(t53 >= 500 && t53 <= 1500, '5+3 typical move is about 0.5 to 1.5 seconds (got ' + t53 + 'ms)');
+const t53long = computerThinkTime(300000, 3000, 'Blitz', 7000, 0.95);
+assert.ok(t53long >= 2500 && t53long <= 6000, 'a longer think in 5+3 is 2.5 to 6 seconds (got ' + t53long + 'ms)');
+assert.ok(t53long > t53 * 2, 'most moves are quick and a few take much longer');
 assert.ok(t53 > tz, 'the 3 second increment gives more time');
 assert.ok(computerThinkTime(300000, 0, 'Blitz', 500, 0.5) <= 500, 'the level move limit is kept');
 assert.ok(computerThinkTime(8000, 0, 'Blitz', 7000, 0.5) < tz, 'low time: think less');
 assert.ok(computerThinkTime(3000, 0, 'Blitz', 7000, 0.5) <= 1000, 'very low time: think much less');
 assert.ok(computerThinkTime(2000, 3000, 'Blitz', 7000, 0.5) <= 1000, 'low time with increment: still use a part of the increment');
+// Position: more legal moves and a check add a little time.
+const quietPos = computerThinkTime(300000, 0, 'Blitz', 7000, 0.5, { legalMoves: 4, inCheck: false });
+const busyPos = computerThinkTime(300000, 0, 'Blitz', 7000, 0.5, { legalMoves: 35, inCheck: false });
+const checkPos = computerThinkTime(300000, 0, 'Blitz', 7000, 0.5, { legalMoves: 20, inCheck: true });
+assert.ok(busyPos > quietPos, 'a position with more legal moves takes longer');
+assert.ok(checkPos > tz, 'a check takes a little longer');
+// Realistic spread: short moves are common, long thinks are rare.
+const shortMoves = [0.1, 0.2, 0.3, 0.4, 0.5].map(r => computerThinkTime(300000, 3000, 'Blitz', 7000, r)).filter(x => x < 1500).length;
+assert.ok(shortMoves >= 4, 'most 5+3 moves are quick');
+const longMoves = [0.9, 0.95, 1].map(r => computerThinkTime(300000, 3000, 'Blitz', 7000, r)).filter(x => x > 2500).length;
+assert.ok(longMoves >= 1, 'a few 5+3 moves are long thinks');
 assert.ok(computerThinkTime(1000, 0, 'Blitz', 7000, 0.5) < 1000, 'never use more than the time left');
 assert.ok(computerThinkTime(100, 0, 'Bullet', 7000, 0.5) >= 10, 'almost no time: small floor');
 const lo = computerThinkTime(300000, 0, 'Blitz', 7000, 0);

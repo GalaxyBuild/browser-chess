@@ -2132,7 +2132,9 @@ function playComputerMove(token) {
         const maxMove = useEngine
             ? Math.min(level.engine.movetime, engineClockBudget(level.engine.movetime, remaining, incMs))
             : level.time;
-        target = computerThinkTime(remaining, incMs, clockControl.category, maxMove);
+        target = computerThinkTime(remaining, incMs, clockControl.category, maxMove, undefined, {
+            legalMoves: legalMoves(state).length, inCheck: isKingInCheck(state.board, state.turn)
+        });
     }
     let moveLevel = level;
     if (useEngine && target > 0) {
