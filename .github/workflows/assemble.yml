@@ -2,7 +2,7 @@ name: assemble
 on:
   push:
     paths:
-      - '.github/workflows/assemble.yml'
+      - '.push.patch'
 permissions:
   contents: write
 jobs:
@@ -10,13 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Fetch files
+      - name: Apply patch
         run: |
           set -e
-          curl -fsSL -o /tmp/payload.tgz https://tmpfiles.org/dl/woAFxLqBfyRs/payload.tgz
-          tar -xzf /tmp/payload.tgz -C .
+          git apply --whitespace=nowarn .push.patch
       - name: Check hashes
         run: |
           set -e
@@ -30,5 +27,6 @@ jobs:
           git config user.name "GalaxyBuild"
           git config user.email "GalaxyBuild@users.noreply.github.com"
           git add index.html chess.js test.js README.md
+          git rm -q .push.patch
           git commit -m "Keep held drags across moves, add premove castle and recapture, smooth piece drag and slide"
           git push
