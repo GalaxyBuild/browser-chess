@@ -673,6 +673,7 @@ let viewState = null;         // position shown while reviewing the analysis, or
 let viewPly = -1;             // number of moves shown in the review
 let analysisFlipped = false;  // true when the Flip Board button puts Black at the bottom
 let analysisAccuracy = null;  // { w, b } accuracy in percent, or null
+let analysisEvalsWhite = null; // White evaluations of every position: start, after move 1, ...
 let computerOfferedDraw = false; // true after the computer offers a draw this game
 let drawOfferTimer = null;
 let showEval = true;
@@ -1157,6 +1158,7 @@ function startNewGame() {
     evalShownDepth = 0;
     analysisRows = [];
     analysisAccuracy = null;
+    analysisEvalsWhite = null;
     analysisEngine = '';
     analysisFlipped = false;
     analysisListEl.innerHTML = '';
@@ -1164,6 +1166,20 @@ function startNewGame() {
     analysisCardEl.hidden = true;
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
     render();
+}
+
+// True when the eval bar has looked at the position on the board for a moment.
+// The computer waits for this before it answers, so a blunder by the player is
+// evaluated and shown before the next move is played.
+const EVAL_READY_DEPTH = 12;
+function evalReadyForComputer() {
+    if (!showEval) return true;
+    if (evalKey === null) return true;
+    if (evalDone) return true;
+    const readyDepth = stockfish ? EVAL_READY_DEPTH : 4;
+    if (evalShownDepth >= readyDepth) return true;
+    if (Math.abs(evalShownScore) > MATE_SCORE / 2) return true;
+    return false;
 }
 
 // Let the computer (Black) move in Player vs Computer mode.
@@ -1174,17 +1190,28 @@ function maybeComputerMove() {
     thinking = true;
     render();
     const token = ++computerToken;
+    // Wait a short time, then wait for the eval bar (1.5 seconds at most).
     computerTimer = setTimeout(() => {
         computerTimer = null;
         if (token !== computerToken) return;
-        const move = pickComputerMove(state, computerLevel);
-        thinking = false;
-        if (move) {
-            doMove(move);
-            scheduleComputerDrawOffer();
-        } else {
-            render();
-        }
+        const startWait = Date.now();
+        const finishComputerMove = () => {
+            computerTimer = null;
+            if (token !== computerToken || !thinking) return;
+            if (!evalReadyForComputer() && Date.now() - startWait < 1500) {
+                computerTimer = setTimeout(finishComputerMove, 50);
+                return;
+            }
+            const move = pickComputerMove(state, computerLevel);
+            thinking = false;
+            if (move) {
+                doMove(move);
+                scheduleComputerDrawOffer();
+            } else {
+                render();
+            }
+        };
+        finishComputerMove();
     }, 300);
 }
 
@@ -1456,7 +1483,7 @@ function sfFail() {
     for (const job of queue) if (job.fail) job.fail(error);
     evalRunning = false;
     evalDone = false;
-    if (showEval && !thinking && !sfAnalyzing) startEval(viewState || state);
+    if (showEval && !sfAnalyzing) updateEvalBar();
 }
 
 function onStockfishLine(line) {
@@ -1658,8 +1685,8 @@ function startEval(shown) {
 }
 
 // Keep the bar up to date. When the position changes, a new search starts right away,
-// and the bar moves as soon as the engine finds a deeper answer. The search pauses while
-// the computer is thinking.
+// and the bar moves as soon as the engine finds a deeper answer. The search also runs
+// while the computer is thinking.
 function updateEvalBar() {
     evalBarEl.hidden = !showEval;
     if (!showEval) {
@@ -1667,6 +1694,28 @@ function updateEvalBar() {
         stopStockfish();
         evalKey = null;
         return;
+    }
+    // In the game analysis, show the evaluation that the analysis already found for
+    // the position on the board: the starting position, a move position or the final
+    // position. No new search is needed.
+    if (!analysisCardEl.hidden && !analyzing && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
+        const ply = viewState ? viewPly : gameMoves.length;
+        const cp = ply >= 0 && ply < analysisEvalsWhite.length ? analysisEvalsWhite[ply] : null;
+        if (cp !== null && cp !== undefined) {
+            const analysisKey = 'analysis:' + ply;
+            pauseEval();
+            stopStockfish();
+            if (analysisKey !== evalKey) {
+                evalKey = analysisKey;
+                evalShownScore = cp;
+                evalShownDepth = SF_ANALYSIS_DEPTH;
+                paintEvalBar(cp);
+            }
+            evalDone = true;
+            evalRunning = false;
+            evalBarEl.dataset.depth = String(evalShownDepth);
+            return;
+        }
     }
     const shown = viewState || state;
     const key = hashState(shown) + ':' + shown.turn;
@@ -1679,9 +1728,8 @@ function updateEvalBar() {
         evalStage = 0;
         evalShownDepth = 0;
     }
-    if (thinking || sfAnalyzing) {
+    if (sfAnalyzing) {
         pauseEval();
-        if (thinking) stopStockfish();
         evalBarEl.dataset.depth = String(evalShownDepth);
         return;
     }
@@ -1815,7 +1863,7 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         states.push(childState(s, applyMove(s, legalMove)));
     }
     const total = playedMoves.length;
-    if (total === 0) return [];
+    if (total === 0) return { rows: [], accuracy: { w: null, b: null }, evalsWhite: [] };
     const evals = new Array(total + 1).fill(null);
     for (let i = 0; i <= total; i++) {
         if (isCancelled()) throw new Error('cancelled');
@@ -1863,17 +1911,17 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled) {
         rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label });
     }
     const accuracy = computeAccuracy(evals.map(e => e.white));
-    return { rows, accuracy };
+    return { rows, accuracy, evalsWhite: evals.map(e => e.white) };
 }
 
-// Accuracy for the built-in search: evaluate the start position, then use the
-// White evaluations of the analyzed moves.
-function accuracyForBuiltIn(moves, rows) {
-    if (moves.length === 0 || rows.length === 0) return null;
+// Rate the game with the built-in search and keep the White evaluation of every
+// position: the start position, then the position after each move.
+function analyzeGameBuiltIn(moves, rows) {
+    if (moves.length === 0 || rows.length === 0) return { rows, accuracy: null, evalsWhite: null };
     const level = { depth: 3, time: 4000 };
     const evalsWhite = [evaluatePosition(createInitialState(), level)];
     for (const row of rows) evalsWhite.push(row.evalWhite);
-    return computeAccuracy(evalsWhite);
+    return { rows, accuracy: computeAccuracy(evalsWhite), evalsWhite };
 }
 
 analyzeBtn.addEventListener('click', () => {
@@ -1883,6 +1931,7 @@ analyzeBtn.addEventListener('click', () => {
     analyzing = true;
     analysisRows = [];
     analysisAccuracy = null;
+    analysisEvalsWhite = null;
     analysisEngine = '';
     analysisFlipped = false;
     viewState = null;
@@ -1892,6 +1941,15 @@ analyzeBtn.addEventListener('click', () => {
     analysisSummaryEl.textContent = 'Analyzing with Stockfish...';
     render();
     updateButtons();
+    const finish = () => {
+        sfAnalyzing = false;
+        analyzing = false;
+        evalDone = false;
+        evalKey = null;
+        renderAnalysis();
+        updateEvalBar();
+        updateButtons();
+    };
     if (stockfish || (!sfFailed && startStockfish())) {
         sfAnalyzing = true;
         pauseEval();
@@ -1907,28 +1965,27 @@ analyzeBtn.addEventListener('click', () => {
             if (token !== analysisToken) return;
             analysisRows = result.rows;
             analysisAccuracy = result.accuracy;
+            analysisEvalsWhite = result.evalsWhite;
             analysisEngine = 'Stockfish';
         }).catch(() => {
             if (token !== analysisToken) return;
             // Stockfish stopped: rate the game with the built-in search.
-            analysisRows = analyzeGame(moves, 3);
-            analysisAccuracy = accuracyForBuiltIn(moves, analysisRows);
+            const builtIn = analyzeGameBuiltIn(moves, analyzeGame(moves, 3));
+            analysisRows = builtIn.rows;
+            analysisAccuracy = builtIn.accuracy;
+            analysisEvalsWhite = builtIn.evalsWhite;
             analysisEngine = '';
         }).then(() => {
             if (token !== analysisToken) return;
-            sfAnalyzing = false;
-            analyzing = false;
-            evalDone = false;
-            renderAnalysis();
-            updateEvalBar();
-            updateButtons();
+            finish();
         });
     } else {
-        analysisRows = analyzeGame(moves, 3);
-        analysisAccuracy = accuracyForBuiltIn(moves, analysisRows);
-        analyzing = false;
-        renderAnalysis();
-        updateButtons();
+        const builtIn = analyzeGameBuiltIn(moves, analyzeGame(moves, 3));
+        analysisRows = builtIn.rows;
+        analysisAccuracy = builtIn.accuracy;
+        analysisEvalsWhite = builtIn.evalsWhite;
+        analysisEngine = '';
+        finish();
     }
 });
 
@@ -2009,7 +2066,9 @@ function showAnalysisPosition(plies) {
     viewPly = plies;
     selected = null;
     legalForSelected = [];
-    note = `Reviewing move ${plies} of ${gameMoves.length}.`;
+    const cp = analysisEvalsWhite && analysisEvalsWhite[plies];
+    note = `Reviewing move ${plies} of ${gameMoves.length}.` +
+        (cp === null || cp === undefined ? '' : ` Eval: ${formatEval(cp)}.`);
     render();
     renderAnalysis();
 }
