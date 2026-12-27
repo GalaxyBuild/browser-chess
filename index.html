@@ -102,7 +102,8 @@ body {
 }
 
 .mode-label,
-.rating-label {
+.rating-label,
+.tc-label {
     color: var(--muted);
     font-size: 0.9rem;
 }
@@ -118,7 +119,8 @@ body {
     margin-left: auto;
 }
 
-#ratingSelect {
+#ratingSelect,
+#timeSelect {
     padding: 6px 8px;
     font-size: 0.95rem;
     color: var(--text);
@@ -136,6 +138,61 @@ body {
     .rating-label {
         margin-left: 0;
     }
+}
+
+/* Clocks */
+.clock-bar {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+.clock-bar[hidden] {
+    display: none;
+}
+
+.clock-box {
+    flex: 1 1 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 16px;
+    background: var(--panel-bg);
+    border: 2px solid transparent;
+    border-radius: 8px;
+}
+
+.clock-name {
+    color: var(--muted);
+    font-size: 0.95rem;
+}
+
+.clock-time {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 1.6rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.clock-box.active {
+    border-color: var(--accent);
+}
+
+.clock-box.active .clock-name {
+    color: var(--text);
+}
+
+.clock-box.low .clock-time {
+    color: #ffb74d;
+}
+
+.clock-box.critical .clock-time {
+    color: #e57373;
+}
+
+.clock-box.idle .clock-time {
+    color: var(--muted);
 }
 
 .game-area {
@@ -622,6 +679,9 @@ body.piece-dragging * {
                 <label><input type="radio" name="mode" value="pvp" checked /> Two players</label>
                 <label><input type="radio" name="mode" value="pvc" /> Play computer</label>
             </div>
+            <label class="tc-label">Time control
+                <select id="timeSelect"></select>
+            </label>
             <div class="mode-group" id="sideGroup" hidden>
                 <span class="mode-label">Play as</span>
                 <label><input type="radio" name="side" value="w" checked /> White</label>
@@ -640,6 +700,17 @@ body.piece-dragging * {
             <button id="evalToggleBtn" class="tool-btn" type="button">Eval bar: On</button>
             <button id="soundToggleBtn" class="tool-btn" type="button">Sound: On</button>
             <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
+        </section>
+
+        <section class="clock-bar" id="clockBar" hidden>
+            <div class="clock-box" id="clockWhite">
+                <span class="clock-name" id="clockWhiteName">White</span>
+                <span class="clock-time" id="clockWhiteTime">0:00</span>
+            </div>
+            <div class="clock-box" id="clockBlack">
+                <span class="clock-name" id="clockBlackName">Black</span>
+                <span class="clock-time" id="clockBlackTime">0:00</span>
+            </div>
         </section>
 
         <section class="game-area">
@@ -678,7 +749,7 @@ body.piece-dragging * {
             </aside>
         </section>
 
-        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off.</p>
+        <p class="hint">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. Click the same piece again to cancel. In two-player mode the board flips after each move, so the player to move is always at the bottom. In Play computer mode you pick White or Black; the computer takes the other side and moves first when you pick Black. Takeback undoes your last move and the computer's reply. Pick a Time control to play with clocks: each side starts with the base time, and every move adds the increment. If your flag falls (the time reaches zero), you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When the game is over, click Analyze game to review the moves. In the analysis, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. The Eval bar button turns the evaluation bar on and off. The Sound button turns the sound effects on and off.</p>
     </main>
 
     <script src="book.js"></script>
@@ -737,6 +808,14 @@ let evalStage = 0;            // next search stage for the eval bar
 let evalShownScore = 0;       // centipawns from White's point of view
 let evalShownDepth = 0;       // depth of the search shown on the bar
 
+// Clock: the selected time control and the time left for each side, in milliseconds.
+let clockControl = TIME_CONTROLS[0];
+let clocks = { w: 0, b: 0 };
+let clockRunning = false;
+let clockLast = 0;            // performance.now() at the last clock update
+let clockTimer = null;
+const CLOCK_TICK_MS = 100;
+
 const ratingSelect = document.getElementById('ratingSelect');
 const modeInputs = document.querySelectorAll('input[name="mode"]');
 const resignBtn = document.getElementById('resignBtn');
@@ -759,6 +838,11 @@ const takebackBtn = document.getElementById('takebackBtn');
 const soundToggleBtn = document.getElementById('soundToggleBtn');
 const sideGroupEl = document.getElementById('sideGroup');
 const sideInputs = document.querySelectorAll('input[name="side"]');
+const timeSelect = document.getElementById('timeSelect');
+const clockBarEl = document.getElementById('clockBar');
+const clockEls = { w: document.getElementById('clockWhite'), b: document.getElementById('clockBlack') };
+const clockTimeEls = { w: document.getElementById('clockWhiteTime'), b: document.getElementById('clockBlackTime') };
+const clockNameEls = { w: document.getElementById('clockWhiteName'), b: document.getElementById('clockBlackName') };
 
 function opposite(color) {
     return color === 'w' ? 'b' : 'w';
@@ -952,6 +1036,7 @@ function render() {
     renderStatus(status);
     renderMoves();
     renderCaptured();
+    updateClockDisplay();
     updateEvalBar();
     updateButtons();
 }
@@ -1022,8 +1107,15 @@ function renderMoves() {
 }
 
 function renderCaptured() {
+    const values = { p: 1, n: 3, b: 3, r: 5, q: 9 };
+    const sum = types => types.reduce((total, type) => total + (values[type] || 0), 0);
+    const whiteValue = sum(captured.w);
+    const blackValue = sum(captured.b);
     capturedByWhiteEl.textContent = captured.w.map(p => PIECE_GLYPHS.b[p]).join(' ') || '—';
     capturedByBlackEl.textContent = captured.b.map(p => PIECE_GLYPHS.w[p]).join(' ') || '—';
+    // Show the material lead next to the side that is ahead.
+    if (whiteValue > blackValue) capturedByWhiteEl.textContent += ` (+${whiteValue - blackValue})`;
+    if (blackValue > whiteValue) capturedByBlackEl.textContent += ` (+${blackValue - whiteValue})`;
 }
 
 function onSquareClick(r, c) {
@@ -1259,6 +1351,15 @@ function showPromotionDialog() {
 
 function doMove(move) {
     const piece = state.board[move.from.r][move.from.c];
+    // Take the time used for this move from the mover's clock. If the clock is
+    // empty before the move is completed, the mover loses on time.
+    if (clockRunning && clockEnabled()) {
+        chargeClock();
+        if (clocks[state.turn] <= 0) {
+            flagPlayer(state.turn);
+            return;
+        }
+    }
     let capturedPiece = null;
     if (move.enPassant) {
         const capRow = move.to.r + (piece.color === 'w' ? 1 : -1);
@@ -1277,6 +1378,11 @@ function doMove(move) {
             castle: move.castle
         });
         if (capturedPiece) captured[piece.color].push(capturedPiece.type);
+        // Add the increment to the mover's clock.
+        if (clockRunning && clockEnabled()) {
+            clocks[piece.color] += clockControl.inc * 1000;
+            clockLast = performance.now();
+        }
         lastMove = { from: move.from, to: move.to };
         selected = null;
         legalForSelected = [];
@@ -1287,6 +1393,7 @@ function doMove(move) {
         else playSound('move');
         const afterStatus = getStatus(state);
         if (afterStatus === 'check') playSound('check');
+        if (isGameOver()) pauseClock();
         render();
         if (isGameOver()) afterGameEnd();
         else maybeComputerMove();
@@ -1296,7 +1403,10 @@ function doMove(move) {
 // Text for the end of the game: { title, text, winner } or null while the game runs.
 function resultInfo() {
     if (extraResult) {
-        return { title: extraResult.winner ? (extraResult.text.indexOf('resigned') >= 0 ? 'Resignation' : 'Game over') : 'Draw', text: extraResult.text, winner: extraResult.winner };
+        const title = extraResult.kind === 'timeout'
+            ? (extraResult.winner ? 'Time out' : 'Draw')
+            : (extraResult.winner ? (extraResult.text.indexOf('resigned') >= 0 ? 'Resignation' : 'Game over') : 'Draw');
+        return { title, text: extraResult.text, winner: extraResult.winner };
     }
     const status = getStatus(state);
     if (status === 'checkmate') {
@@ -1395,6 +1505,7 @@ function takeback() {
         if (mover === playerColor) break;
     }
     rebuildGame();
+    clockLast = performance.now();
     selected = null;
     legalForSelected = [];
     extraResult = null;
@@ -1405,6 +1516,116 @@ function takeback() {
 }
 
 takebackBtn.addEventListener('click', takeback);
+
+// ---- Clocks ----
+
+// True when the selected time control has a clock.
+function clockEnabled() {
+    return clockControl.base > 0;
+}
+
+function stopClockTimer() {
+    if (clockTimer) {
+        clearInterval(clockTimer);
+        clockTimer = null;
+    }
+    clockRunning = false;
+}
+
+// Remove the time used since the last update from the clock of the side to move.
+function chargeClock() {
+    if (!clockRunning || !clockEnabled()) return;
+    const now = performance.now();
+    const elapsed = Math.max(0, now - clockLast);
+    clockLast = now;
+    clocks[state.turn] = Math.max(0, clocks[state.turn] - elapsed);
+}
+
+// Name shown on the clock: the color, and who plays it in Play computer mode.
+function clockLabel(color) {
+    if (mode !== 'pvc') return colorName(color);
+    if (color === computerColor()) return colorName(color) + ' (Computer ' + (computerLevel ? computerLevel.rating : '') + ')';
+    return colorName(color) + ' (You)';
+}
+
+function updateClockDisplay() {
+    const on = clockEnabled();
+    clockBarEl.hidden = !on;
+    if (!on) return;
+    const now = performance.now();
+    const over = isGameOver();
+    for (const color of ['w', 'b']) {
+        let ms = clocks[color];
+        if (clockRunning && state.turn === color) ms = Math.max(0, ms - (now - clockLast));
+        clockTimeEls[color].textContent = formatClock(ms);
+        clockNameEls[color].textContent = clockLabel(color);
+        const box = clockEls[color];
+        box.classList.toggle('active', clockRunning && state.turn === color && !over);
+        box.classList.toggle('low', ms < 20000 && ms >= 10000);
+        box.classList.toggle('critical', ms < 10000);
+        box.classList.toggle('idle', !clockRunning);
+    }
+}
+
+function resetClocks() {
+    stopClockTimer();
+    const base = clockControl.base * 1000;
+    clocks = { w: base, b: base };
+    clockLast = 0;
+    updateClockDisplay();
+}
+
+function startClock() {
+    if (!clockEnabled() || clockRunning || isGameOver()) return;
+    clockRunning = true;
+    clockLast = performance.now();
+    clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+    updateClockDisplay();
+}
+
+// Pause the clock, for example when the game ends.
+function pauseClock() {
+    if (clockRunning) chargeClock();
+    stopClockTimer();
+    updateClockDisplay();
+}
+
+function clockTick() {
+    if (!clockRunning || !clockEnabled()) return;
+    chargeClock();
+    if (clocks[state.turn] <= 0) {
+        flagPlayer(state.turn);
+        return;
+    }
+    updateClockDisplay();
+}
+
+// The side to move ran out of time (its flag fell): the game ends.
+function flagPlayer(color) {
+    stopClockTimer();
+    clocks[color] = 0;
+    if (computerTimer) {
+        clearTimeout(computerTimer);
+        computerTimer = null;
+    }
+    if (drawOfferTimer) {
+        clearTimeout(drawOfferTimer);
+        drawOfferTimer = null;
+    }
+    computerToken++;
+    thinking = false;
+    selected = null;
+    legalForSelected = [];
+    if (pendingPromotion) {
+        pendingPromotion = null;
+        document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
+    }
+    const info = timeoutInfo(state.board, color);
+    extraResult = { text: info.text, winner: info.winner, kind: 'timeout' };
+    note = '';
+    render();
+    afterGameEnd();
+}
 
 // Start a new game and keep the current mode and computer rating.
 function startNewGame() {
@@ -1446,7 +1667,9 @@ function startNewGame() {
     analysisLineEl.textContent = '';
     analysisCardEl.hidden = true;
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
+    resetClocks();
     render();
+    startClock();
     // When the player picks Black, the computer (White) moves first.
     if (mode === 'pvc' && state.turn === computerColor()) maybeComputerMove();
 }
@@ -1481,7 +1704,7 @@ function maybeComputerMove() {
         const finishComputerMove = () => {
             computerTimer = null;
             if (token !== computerToken || !thinking) return;
-            if (!evalReadyForComputer() && Date.now() - startWait < 1500) {
+            if (!clockEnabled() && !evalReadyForComputer() && Date.now() - startWait < 1500) {
                 computerTimer = setTimeout(finishComputerMove, 50);
                 return;
             }
@@ -1496,6 +1719,18 @@ function maybeComputerMove() {
 function playComputerMove(token) {
     const level = computerLevel;
     const useEngine = !!(level && level.engine && (stockfish || (!sfFailed && startStockfish())));
+    // With a clock, keep the engine search inside the time the computer has left.
+    // The computer never spends more than half of its time on one move, and keeps
+    // a small margin, so it does not lose on time while it waits for the engine.
+    let moveLevel = level;
+    if (useEngine && clockEnabled()) {
+        const used = clockRunning ? Math.max(0, performance.now() - clockLast) : 0;
+        const remaining = Math.max(0, clocks[computerColor()] - used);
+        const left = Math.max(40, Math.round(Math.min(level.engine.movetime, remaining - 500, remaining / 2)));
+        if (level.engine.movetime > left) {
+            moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: left }) });
+        }
+    }
     const finishWith = move => {
         if (token !== computerToken || !thinking) return;
         thinking = false;
@@ -1508,7 +1743,7 @@ function playComputerMove(token) {
     };
     if (useEngine) {
         const current = state;
-        requestEngineMove(current, level).then(result => {
+        requestEngineMove(current, moveLevel).then(result => {
             if (token !== computerToken || !thinking) return;
             let move = null;
             if (result && result.bestmove) {
@@ -1562,6 +1797,7 @@ function showComputerDrawOffer() {
         legalForSelected = [];
         extraResult = { text: 'Draw agreed. You accept.', winner: null };
         note = '';
+        pauseClock();
         render();
         afterGameEnd();
     });
@@ -1598,6 +1834,29 @@ soundToggleBtn.addEventListener('click', () => {
 });
 
 resetBtn.addEventListener('click', startNewGame);
+
+// Fill the time control list from TIME_CONTROLS, grouped by speed.
+(function fillTimeControls() {
+    let group = null;
+    for (const tc of TIME_CONTROLS) {
+        if (!group || group.label !== tc.category) {
+            group = document.createElement('optgroup');
+            group.label = tc.category;
+            timeSelect.appendChild(group);
+        }
+        const option = document.createElement('option');
+        option.value = tc.id;
+        option.textContent = tc.name;
+        group.appendChild(option);
+    }
+    clockControl = TIME_CONTROLS[0];
+    timeSelect.value = clockControl.id;
+})();
+
+timeSelect.addEventListener('change', () => {
+    clockControl = TIME_CONTROLS.find(tc => tc.id === timeSelect.value) || TIME_CONTROLS[0];
+    startNewGame();
+});
 
 // Fill the rating list from LEVELS.
 for (const level of LEVELS) {
@@ -1679,7 +1938,8 @@ function exportPGN() {
     const meta = {
         white: mode === 'pvc' ? (playerColor === 'w' ? playerName : engineName) : 'White',
         black: mode === 'pvc' ? (playerColor === 'b' ? playerName : engineName) : 'Black',
-        result: gameResult()
+        result: gameResult(),
+        timeControl: clockEnabled() ? clockControl.base + '+' + clockControl.inc : ''
     };
     const pgn = toPGN(state, meta);
     const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
@@ -1738,6 +1998,9 @@ const SF_DEPTH = 30;          // the bar keeps searching up to this depth
 const SF_ANALYSIS_DEPTH = 14; // depth for the Analyze game review
 const SF_HASH_MB = 128;       // engine hash table size, for fewer repeated searches
 let sfSkill = null;           // current Skill Level option value in the engine
+let sfStoppedJob = null;      // bar job that was sent "stop" and still waits for its bestmove
+let sfStopTimer = null;       // watchdog: the engine did not answer "stop" in time
+const SF_STOP_TIMEOUT_MS = 800;
 
 // UCI text for a move, for example "e2e4" or "e7e8q".
 function uciOf(move) {
@@ -1770,9 +2033,8 @@ function attachWorker(worker) {
     }, 15000);
 }
 
-function startStockfish() {
-    if (sfStarted) return !sfFailed;
-    sfStarted = true;
+// Create the engine worker and connect it to the message handler.
+function spawnStockfish() {
     if (location.protocol === 'file:') {
         const script = document.createElement('script');
         script.src = 'stockfish-local.js';
@@ -1791,12 +2053,63 @@ function startStockfish() {
     } catch (err) {
         worker = null;
     }
-    if (!worker) {
+    if (!worker) return false;
+    attachWorker(worker);
+    return true;
+}
+
+function startStockfish() {
+    if (sfStarted) return !sfFailed;
+    sfStarted = true;
+    if (!spawnStockfish()) {
         sfFail();
         return false;
     }
-    attachWorker(worker);
     return true;
+}
+
+// Send "stop" to the eval bar search that is running now. A short watchdog restarts the
+// engine if no bestmove comes back: a stop sent right after go can be lost by the engine,
+// which would leave the search running forever.
+function stopBarJob() {
+    if (!sfCurrent || sfCurrent.mode !== 'bar') return;
+    sfCurrent.cancelled = true;
+    if (!sfCurrent.stopSent) {
+        sfCurrent.stopSent = true;
+        stockfish.postMessage('stop');
+        armStopWatchdog(sfCurrent);
+    }
+}
+
+function armStopWatchdog(job) {
+    if (sfStopTimer) clearTimeout(sfStopTimer);
+    sfStoppedJob = job;
+    sfStopTimer = setTimeout(() => {
+        sfStopTimer = null;
+        if (sfStoppedJob === job && sfCurrent === job) restartStockfish();
+        sfStoppedJob = null;
+    }, SF_STOP_TIMEOUT_MS);
+}
+
+// The engine stopped answering: start a fresh worker and run the waiting jobs again.
+function restartStockfish() {
+    const old = stockfish;
+    stockfish = null;
+    sfReady = false;
+    if (sfStopTimer) { clearTimeout(sfStopTimer); sfStopTimer = null; }
+    if (sfReadyTimer) { clearTimeout(sfReadyTimer); sfReadyTimer = null; }
+    sfStoppedJob = null;
+    if (old) { try { old.terminate(); } catch (err) {} }
+    const current = sfCurrent;
+    sfCurrent = null;
+    if (current && current.mode !== 'bar') sfQueue.unshift(current);
+    evalRunning = false;
+    evalDone = false;
+    if (!spawnStockfish()) {
+        sfFail();
+        return;
+    }
+    if (showEval && !sfAnalyzing) updateEvalBar();
 }
 
 // The engine stopped or could not start. Fail the waiting jobs and use the built-in search.
@@ -1805,6 +2118,8 @@ function sfFail() {
     sfFailed = true;
     sfReady = false;
     if (sfReadyTimer) { clearTimeout(sfReadyTimer); sfReadyTimer = null; }
+    if (sfStopTimer) { clearTimeout(sfStopTimer); sfStopTimer = null; }
+    sfStoppedJob = null;
     const old = stockfish;
     stockfish = null;
     if (old) { try { old.terminate(); } catch (err) {} }
@@ -1838,6 +2153,11 @@ function onStockfishLine(line) {
     if (line.startsWith('bestmove')) {
         const job = sfCurrent;
         sfCurrent = null;
+        if (sfStopTimer && sfStoppedJob === job) {
+            clearTimeout(sfStopTimer);
+            sfStopTimer = null;
+            sfStoppedJob = null;
+        }
         if (job) {
             const bestmove = line.split(/\s+/)[1] || null;
             const result = { bestmove, depth: job.shownDepth || 0, white: job.lastWhite == null ? null : job.lastWhite, pv: job.lastPv || null };
@@ -1883,6 +2203,7 @@ function onStockfishLine(line) {
         if (depth >= job.depth && !job.stopSent) {
             job.stopSent = true;
             stockfish.postMessage('stop');
+            armStopWatchdog(job);
         }
     } else if (job.onUpdate) {
         job.onUpdate(white, depth, job.lastPv);
@@ -1961,13 +2282,7 @@ function requestEngineMove(shown, level) {
         };
         // Stop a running eval bar search, so the computer's move starts right away.
         sfQueue = sfQueue.filter(j => j.mode !== 'bar');
-        if (sfCurrent && sfCurrent.mode === 'bar') {
-            sfCurrent.cancelled = true;
-            if (!sfCurrent.stopSent) {
-                sfCurrent.stopSent = true;
-                stockfish.postMessage('stop');
-            }
-        }
+        stopBarJob();
         sfQueue.push(job);
         sfStartNext();
     });
@@ -1993,25 +2308,13 @@ function requestStockfish(shown) {
     sfQueue.push(job);
     evalRunning = true;
     evalDone = false;
-    if (sfCurrent && sfCurrent.mode === 'bar') {
-        sfCurrent.cancelled = true;
-        if (!sfCurrent.stopSent) {
-            sfCurrent.stopSent = true;
-            stockfish.postMessage('stop');
-        }
-    }
+    stopBarJob();
     sfStartNext();
 }
 
 function stopStockfish() {
     sfQueue = sfQueue.filter(j => j.mode !== 'bar');
-    if (sfCurrent && sfCurrent.mode === 'bar') {
-        sfCurrent.cancelled = true;
-        if (!sfCurrent.stopSent) {
-            sfCurrent.stopSent = true;
-            stockfish.postMessage('stop');
-        }
-    }
+    stopBarJob();
 }
 
 // One engine search for the analysis. Resolves with { bestmove, white, depth }.
@@ -2202,6 +2505,7 @@ resignBtn.addEventListener('click', () => {
     const side = state.turn;
     extraResult = { text: `${colorName(side)} resigned. ${colorName(opposite(side))} wins.`, winner: opposite(side) };
     note = '';
+    pauseClock();
     render();
     afterGameEnd();
 });
@@ -2216,6 +2520,7 @@ drawBtn.addEventListener('click', () => {
     if (computerAcceptsDraw(state, computerColor())) {
         extraResult = { text: 'Draw agreed. Computer accepts.', winner: null };
         note = '';
+        pauseClock();
         render();
         afterGameEnd();
         return;
@@ -2244,6 +2549,7 @@ function showDrawOfferDialog() {
         legalForSelected = [];
         extraResult = { text: 'Draw agreed.', winner: null };
         note = '';
+        pauseClock();
         render();
         afterGameEnd();
     });

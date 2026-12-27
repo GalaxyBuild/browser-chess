@@ -1094,6 +1094,7 @@ function toPGN(state, meta) {
         `[Black "${black}"]`,
         `[Result "${result}"]`
     ];
+    if (meta.timeControl) headers.push(`[TimeControl "${meta.timeControl}"]`);
     const tokens = [];
     const moves = state.history || [];
     for (let i = 0; i < moves.length; i += 2) {
@@ -1135,6 +1136,72 @@ function getStatus(state) {
     return inCheck ? 'check' : 'playing';
 }
 
+// ---- Time controls ----
+
+// Popular time controls. base and inc are in seconds. base 0 means no clock.
+const TIME_CONTROLS = [
+    { id: 'unlimited', name: 'Unlimited (no clock)', category: 'Casual', base: 0, inc: 0 },
+    { id: '1+0', name: '1+0', category: 'Bullet', base: 60, inc: 0 },
+    { id: '1+1', name: '1+1', category: 'Bullet', base: 60, inc: 1 },
+    { id: '2+1', name: '2+1', category: 'Bullet', base: 120, inc: 1 },
+    { id: '3+0', name: '3+0', category: 'Blitz', base: 180, inc: 0 },
+    { id: '3+2', name: '3+2', category: 'Blitz', base: 180, inc: 2 },
+    { id: '5+0', name: '5+0', category: 'Blitz', base: 300, inc: 0 },
+    { id: '5+3', name: '5+3', category: 'Blitz', base: 300, inc: 3 },
+    { id: '10+0', name: '10+0', category: 'Rapid', base: 600, inc: 0 },
+    { id: '10+5', name: '10+5', category: 'Rapid', base: 600, inc: 5 },
+    { id: '15+10', name: '15+10', category: 'Rapid', base: 900, inc: 10 },
+    { id: '30+0', name: '30+0', category: 'Classical', base: 1800, inc: 0 }
+];
+
+// Text for a clock time in milliseconds: "1:05", "0:09.4" under ten seconds,
+// or "1:02:03" for an hour or more. Seconds are rounded up, so 1:00 stays on
+// the clock for the first second and 0:00 is shown only when the time is gone.
+function formatClock(ms) {
+    if (!(ms > 0)) return '0:00';
+    if (ms < 10000) {
+        const tenths = Math.floor(ms / 100);
+        return '0:0' + Math.floor(tenths / 10) + '.' + (tenths % 10);
+    }
+    const total = Math.ceil(ms / 1000);
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    const pad = n => String(n).padStart(2, '0');
+    if (h > 0) return h + ':' + pad(m) + ':' + pad(s);
+    return m + ':' + pad(s);
+}
+
+// True if `color` can still checkmate with the pieces on the board.
+// A lone king, or a king with one bishop or one knight, cannot checkmate.
+function hasMatingMaterial(board, color) {
+    let minors = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (!p || p.color !== color) continue;
+            if (p.type === 'p' || p.type === 'r' || p.type === 'q') return true;
+            if (p.type === 'b' || p.type === 'n') minors++;
+        }
+    }
+    return minors >= 2;
+}
+
+// Result when `flaggedColor` runs out of time. The other side wins, unless
+// it has no way to checkmate (then the game is a draw).
+function timeoutInfo(board, flaggedColor) {
+    const other = flaggedColor === 'w' ? 'b' : 'w';
+    const name = c => c === 'w' ? 'White' : 'Black';
+    if (!hasMatingMaterial(board, other)) {
+        return {
+            winner: null,
+            draw: true,
+            text: `${name(flaggedColor)} ran out of time, but ${name(other)} cannot checkmate. The game is a draw.`
+        };
+    }
+    return { winner: other, draw: false, text: `${name(flaggedColor)} ran out of time. ${name(other)} wins.` };
+}
+
 // Export for Node tests.
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -1143,6 +1210,7 @@ if (typeof module !== 'undefined' && module.exports) {
         legalMoves, makeMove, toSAN, getStatus, positionKey,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
-        OPENING_BOOK, isBookMove, openingNameFor, toPGN
+        OPENING_BOOK, isBookMove, openingNameFor, toPGN,
+        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo
     };
 }

@@ -5,7 +5,8 @@ const assert = require('assert');
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw,
-    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN
+    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
+    TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -660,5 +661,55 @@ s.board[4][3] = { type: 'q', color: 'b' };
 s.turn = 'b';
 assert.strictEqual(computerAcceptsDraw(s, 'b'), false, 'Black declines when Black is winning');
 assert.strictEqual(computerAcceptsDraw(s, 'w'), true, 'White accepts when White is behind');
+
+// 53. Time controls include the popular presets, with base and increment in seconds.
+const tcIds = TIME_CONTROLS.map(tc => tc.id);
+for (const id of ['1+0', '1+1', '2+1', '3+0', '3+2', '5+0', '5+3', '10+0', '10+5', '15+10', '30+0', 'unlimited']) {
+    assert.ok(tcIds.includes(id), `${id} should be a time control`);
+}
+const tc = id => TIME_CONTROLS.find(t => t.id === id);
+assert.strictEqual(tc('unlimited').base, 0);
+assert.deepStrictEqual([tc('3+2').base, tc('3+2').inc], [180, 2]);
+assert.deepStrictEqual([tc('15+10').base, tc('15+10').inc], [900, 10]);
+assert.ok(TIME_CONTROLS.every(t => t.category && t.name), 'every time control has a name and a category');
+
+// 54. Clock text.
+assert.strictEqual(formatClock(60000), '1:00');
+assert.strictEqual(formatClock(612000), '10:12');
+assert.strictEqual(formatClock(9500), '0:09.5');
+assert.strictEqual(formatClock(9000), '0:09.0');
+assert.strictEqual(formatClock(10000), '0:10');
+assert.strictEqual(formatClock(3661000), '1:01:01');
+assert.strictEqual(formatClock(0), '0:00');
+assert.strictEqual(formatClock(-500), '0:00');
+
+// 55. Mating material: a lone king or one minor piece cannot checkmate.
+function boardWith(pieces) {
+    s = emptyState('w');
+    for (const [r, c, type, color] of pieces) s.board[r][c] = { type, color };
+    return s.board;
+}
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b']]), 'w'), false, 'king alone');
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [4, 4, 'n', 'w']]), 'w'), false, 'king and knight');
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [4, 4, 'b', 'w']]), 'w'), false, 'king and bishop');
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [4, 4, 'n', 'w'], [4, 2, 'n', 'w']]), 'w'), true, 'two knights');
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [6, 0, 'p', 'w']]), 'w'), true, 'a pawn');
+assert.strictEqual(hasMatingMaterial(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [4, 4, 'r', 'w']]), 'w'), true, 'a rook');
+
+// 56. Result on time: the other side wins, or a draw when it cannot checkmate.
+let timeInfo = timeoutInfo(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [3, 3, 'q', 'w']]), 'b');
+assert.strictEqual(timeInfo.winner, 'w', 'Black flags: White wins with a queen');
+assert.ok(timeInfo.text.includes('Black ran out of time'));
+timeInfo = timeoutInfo(boardWith([[7, 4, 'k', 'w'], [0, 4, 'k', 'b'], [4, 4, 'n', 'w']]), 'b');
+assert.strictEqual(timeInfo.winner, null, 'Black flags, White has only a knight: draw');
+assert.strictEqual(timeInfo.draw, true);
+assert.ok(timeInfo.text.includes('cannot checkmate'));
+
+// 57. PGN export writes the time control when given.
+s = createInitialState();
+const timedPgn = toPGN(s, { date: '2026.12.27', timeControl: '600+5' });
+assert.ok(timedPgn.includes('[TimeControl "600+5"]'));
+const untimedPgn = toPGN(s, { date: '2026.12.27' });
+assert.ok(!untimedPgn.includes('TimeControl'));
 
 console.log('All chess rule tests passed.');
