@@ -1,0 +1,101 @@
+diff --git a/README.md b/README.md
+index 74b5f48..3134594 100644
+--- a/README.md
++++ b/README.md
+@@ -61,7 +61,7 @@ node test.js
+ - The weaker computer levels (below 1800) use the built-in search with a simple board evaluation. The strong levels use Stockfish when it starts; if not, they fall back to the built-in search.
+ - Takeback works in Play computer mode only, not in two-player mode, and only before the game ends.
+ - When Stockfish runs, the analysis searches each position to depth 14. It can take a few seconds for a short game and longer for a long game. If Stockfish cannot start, the analysis uses a short built-in search (3 moves ahead).
+-- The accuracy uses the published Lichess method with Stockfish evaluations. Chess.com uses its own score (CAPS2) and does not publish its formula, so the accuracy here can differ from the Chess.com number. Move labels use these limits on lost score: 20 (Excellent or better), 50 (Good), 120 (Inaccuracy), 300 (Mistake) and Blunder above 300 centipawns. A move is Miss when the mover had a forced mate, or a winning game (at least +3 pawns), and the move lets it go (no forced mate after, or the win falls under +1 pawn). A move is Brilliant when it leaves any of the mover's pieces (the moved piece or another one) for a lower-value enemy piece to take (a pawn can take a knight, a king can take a bishop), loses at most 20 centipawns, keeps at least an equal game, and the mover was not already clearly winning (under +3 pawns). A capture that just won material is not a sacrifice offer: a pawn that promotes by taking a rook is not a sacrifice when the new queen can be taken, because the mover still wins a rook for a pawn. A move is Tricky when it is not Brilliant, loses at most 50 centipawns, keeps at least an equal game, and sets a trap: the other side has a tempting reply (a capture that appears to win material, or a check that does not just lose the checking piece) after which the mover is at least 3 pawns better than after the move itself. A Tricky move does not need a sacrifice. For each such move the review searches up to three tempting replies.
++- The accuracy uses the published Lichess method with Stockfish evaluations. Chess.com uses its own score (CAPS2) and does not publish its formula, so the accuracy here can differ from the Chess.com number. Move labels use these limits on lost score: 20 (Excellent or better), 50 (Good), 120 (Inaccuracy), 300 (Mistake) and Blunder above 300 centipawns. A move is Miss when the mover had a forced mate, or a winning game (at least +3 pawns), and the move lets it go (no forced mate after, or the win falls under +1 pawn). A move is Brilliant when it leaves any of the mover's pieces (the moved piece or another one) for a lower-value enemy piece to take (a pawn can take a knight, a king can take a bishop), loses at most 20 centipawns, keeps at least an equal game, and the mover was not already clearly winning (under +3 pawns). A capture that just won material is not a sacrifice offer: a pawn that promotes by taking a rook is not a sacrifice when the new queen can be taken, because the mover still wins a rook for a pawn. A piece that cannot be saved is not a sacrifice either: a trapped bishop that takes a pawn before it goes (a desperado move) does not make a move Brilliant. A move is Tricky when it is not Brilliant, loses at most 50 centipawns, keeps at least an equal game, and sets a trap: the other side has a tempting reply (a capture that appears to win material, or a check that does not just lose the checking piece) after which the mover is at least 3 pawns better than after the move itself. A Tricky move does not need a sacrifice. For each such move the review searches up to three tempting replies.
+ - The opening book has about 2580 lines and covers the named openings from the Lichess list. A move leaves the book when the game goes outside those lines. A book move stays Book unless it loses a lot of score (for example, a named line that walks into a mate).
+ - The analysis board lets you try moves, but you cannot save a variation as a new game or export it.
+ - Clocks: the time is taken from the side to move about ten times a second. A new game, a change of mode, side, rating or time control, or the end of the game (resign, draw, checkmate, time out) resets or stops the clocks. Takeback does not give time back; the clocks keep running from where they are. In Play computer mode with a clock, the computer thinks for a human-like time. The time depends on the speed of the control. Most moves are quick, and now and then there is a longer think, like a human player: in Bullet most moves take about 0.1 to 0.3 seconds, in Blitz about 0.5 to 1.5 seconds, in Rapid about 1.5 to 3 seconds and in Classical about 2 to 4 seconds, with some moves taking much longer (up to about 5 times the typical time). The time is also a little longer in busy positions and in check. When little time is left, the computer thinks much less. In a fast game the computer gets less search time, so it can miss the best move. The rating does not change: depth, Skill Level and noise stay the same.
+diff --git a/chess.js b/chess.js
+index 8dc930e..8aa173c 100644
+--- a/chess.js
++++ b/chess.js
+@@ -1099,6 +1099,30 @@ function staticCaptureGain(state, move) {
+     return PIECE_VALUES[victim.type] - (back === null ? 0 : PIECE_VALUES[capturer.type]);
+ }
+ 
++// True when the mover's piece on (r, c) cannot be saved: it has no legal move
++// that keeps it safe. Every legal move of the piece leaves it where the other
++// side can win material by taking it, or the piece cannot move at all. A move
++// that offers such a piece is not a sacrifice: the piece was lost anyway (for
++// example, a trapped bishop that takes a pawn before it goes).
++function pieceCannotBeSaved(state, r, c) {
++    const piece = state.board[r][c];
++    if (!piece || piece.color !== state.turn) return true;
++    const moves = legalMoves(state).filter(m => m.from.r === r && m.from.c === c);
++    if (moves.length === 0) return true;
++    for (const m of moves) {
++        const after = childState(state, applyMove(state, m));
++        let lost = false;
++        for (const reply of legalMoves(after)) {
++            if (reply.to.r !== m.to.r || reply.to.c !== m.to.c) continue;
++            const victim = after.board[reply.to.r][reply.to.c];
++            if (!victim || victim.color !== state.turn || victim.type === 'k') continue;
++            if (staticCaptureGain(after, reply) > 0) { lost = true; break; }
++        }
++        if (!lost) return false;
++    }
++    return true;
++}
++
+ // Captures for the other side after `move` that win material by the static
+ // count. This covers any of the mover's pieces, not only the moved piece (a
+ // knight left for a pawn, a piece that became undefended, and so on). A moved
+@@ -1108,9 +1132,10 @@ function staticCaptureGain(state, move) {
+ // taking a rook, and the new queen is then taken), it is not a sacrifice offer.
+ // With `lowerOnly`, only captures by a piece of lower value than the victim
+ // count (a pawn takes a knight, a king takes a piece, and so on): that is what
+-// makes an offer a sacrifice. Returns [{ move, gain, after, state }], best gain
+-// first: `after` is the position with the other side to move, `state` the
+-// position after the reply.
++// makes an offer a sacrifice. A piece that cannot be saved anyway (see
++// pieceCannotBeSaved) is not a sacrifice either. Returns [{ move, gain, after,
++// state }], best gain first: `after` is the position with the other side to
++// move, `state` the position after the reply.
+ function captureReplies(state, move, lowerOnly) {
+     const after = childState(state, applyMove(state, move));
+     const moved = after.board[move.to.r][move.to.c];
+@@ -1129,6 +1154,11 @@ function captureReplies(state, move, lowerOnly) {
+         if (isMovedPiece && capturedValue >= PIECE_VALUES[victim.type]) continue;
+         const gain = staticCaptureGain(after, reply);
+         if (gain <= 0) continue;
++        if (lowerOnly) {
++            const fromR = isMovedPiece ? move.from.r : reply.to.r;
++            const fromC = isMovedPiece ? move.from.c : reply.to.c;
++            if (pieceCannotBeSaved(state, fromR, fromC)) continue;
++        }
+         const replyState = childState(after, applyMove(after, reply));
+         if (materialBalance(replyState, state.turn) >= balanceBefore) continue;
+         replies.push({ move: reply, gain, after, state: replyState });
+diff --git a/test.js b/test.js
+index b06747c..8402037 100644
+--- a/test.js
++++ b/test.js
+@@ -758,6 +758,22 @@ assert.strictEqual(temptingReplies(s, hxg8q).length, 0, 'no sacrifice offer afte
+ // Brilliant is not given to a player who is already clearly winning (3 pawns).
+ assert.strictEqual(moveLabel(0, true, false, { before: 300, after: 480, sacrifice: true }), 'Best', 'no Brilliant when already winning by 3 pawns');
+ assert.strictEqual(moveLabel(0, true, false, { before: 299, after: 299, sacrifice: true }), 'Brilliant', 'Brilliant is possible just under +3 pawns');
++// A trapped piece that cannot be saved is not a sacrifice: Bxb3 with a bishop
++// stuck on a2 (attacked by the king, defended by the queen) only takes a pawn
++// before the bishop goes. It is a desperado move, so it is not Brilliant.
++s = emptyState('b');
++s.board[1][6] = { type: 'k', color: 'b' }; // black king g7
++s.board[0][6] = { type: 'r', color: 'b' }; // rook g8
++s.board[1][0] = { type: 'p', color: 'b' }; // pawn a7
++s.board[1][1] = { type: 'p', color: 'b' }; // pawn b7
++s.board[1][5] = { type: 'p', color: 'b' }; // pawn f7
++s.board[3][0] = { type: 'q', color: 'b' }; // queen a5 defends a2
++s.board[6][0] = { type: 'b', color: 'b' }; // bishop a2, boxed in
++s.board[6][1] = { type: 'k', color: 'w' }; // white king b2 attacks a2
++s.board[5][1] = { type: 'p', color: 'w' }; // pawn b3 blocks the b3 square
++const bxb3 = { from: { r: 6, c: 0 }, to: { r: 5, c: 1 } };
++assert.strictEqual(sacrificeOffer(s, bxb3), false, 'Bxb3 with a bishop that cannot be saved is a desperado move, not a sacrifice');
++assert.strictEqual(moveLabel(0, true, false, { before: 250, after: 300, sacrifice: sacrificeOffer(s, bxb3) }), 'Best', 'Bxb3 is Best, not Brilliant');
+ 
+ // 51. Opening names come from the longest matching line.
+ assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');
