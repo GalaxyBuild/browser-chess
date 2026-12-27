@@ -8,7 +8,7 @@ const {
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
-    temptingCapture, sacrificeOffer, MATE_SCORE, DRAW_OFFER_CP
+    temptingCapture, sacrificeOffer, MATE_SCORE, DRAW_OFFER_CP, computerThinkTime
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -911,5 +911,42 @@ const low = engineClockBudget(7000, 100, 0);
 assert.ok(low >= 10 && low <= 100, 'low time: a very short search');
 assert.ok(engineClockBudget(7000, 0, 0) >= 10, 'zero time: still a small floor');
 assert.ok(engineClockBudget(7000, 5000, 2000) > engineClockBudget(7000, 5000, 0), 'an increment gives more time');
+
+// 64. computerThinkTime: human-like move times by time control speed.
+// Bullet is fast, Blitz is slower, Rapid and Classical are slower still.
+const tb = computerThinkTime(60000, 0, 'Bullet', 7000, 0.5);
+const tz = computerThinkTime(300000, 0, 'Blitz', 7000, 0.5);
+const tr = computerThinkTime(600000, 0, 'Rapid', 7000, 0.5);
+const tcl = computerThinkTime(1800000, 0, 'Classical', 7000, 0.5);
+assert.ok(tb >= 100 && tb <= 400, 'Bullet move time is short (got ' + tb + 'ms)');
+assert.ok(tz > tb * 2 && tz <= 2000, 'Blitz is slower than Bullet (got ' + tz + 'ms)');
+assert.ok(tr > tz * 1.5, 'Rapid is slower than Blitz (got ' + tr + 'ms)');
+assert.ok(tcl > tr, 'Classical is slower than Rapid (got ' + tcl + 'ms)');
+const t53 = computerThinkTime(300000, 3000, 'Blitz', 7000, 0.5);
+assert.ok(t53 >= 1400 && t53 <= 3000, '5+3 is about 1.5 to 3 seconds per move (got ' + t53 + 'ms)');
+assert.ok(t53 > tz, 'the 3 second increment gives more time');
+assert.ok(computerThinkTime(300000, 0, 'Blitz', 500, 0.5) <= 500, 'the level move limit is kept');
+assert.ok(computerThinkTime(8000, 0, 'Blitz', 7000, 0.5) < tz, 'low time: think less');
+assert.ok(computerThinkTime(3000, 0, 'Blitz', 7000, 0.5) <= 1000, 'very low time: think much less');
+assert.ok(computerThinkTime(2000, 3000, 'Blitz', 7000, 0.5) <= 1000, 'low time with increment: still use a part of the increment');
+assert.ok(computerThinkTime(1000, 0, 'Blitz', 7000, 0.5) < 1000, 'never use more than the time left');
+assert.ok(computerThinkTime(100, 0, 'Bullet', 7000, 0.5) >= 10, 'almost no time: small floor');
+const lo = computerThinkTime(300000, 0, 'Blitz', 7000, 0);
+const hi = computerThinkTime(300000, 0, 'Blitz', 7000, 1);
+assert.ok(lo < hi, 'the random spread changes the time');
+// A whole 5+3 game: the computer keeps its time (the increment covers the moves).
+let left = 300000;
+for (let i = 0; i < 60; i++) {
+    const t = computerThinkTime(left, 3000, 'Blitz', 7000, (i % 10) / 10);
+    left = left - t + 3000;
+    assert.ok(left > 0, 'time is left after move ' + (i + 1) + ' of 5+3');
+}
+// A whole 1+0 game: fast moves keep time left.
+left = 60000;
+for (let i = 0; i < 60; i++) {
+    const t = computerThinkTime(left, 0, 'Bullet', 7000, (i % 10) / 10);
+    left = left - t;
+    assert.ok(left > 0, 'time is left after move ' + (i + 1) + ' of 1+0');
+}
 
 console.log('All chess rule tests passed.');

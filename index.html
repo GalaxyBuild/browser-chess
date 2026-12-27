@@ -2103,45 +2103,74 @@ function maybeComputerMove() {
 function playComputerMove(token) {
     const level = computerLevel;
     const useEngine = !!(level && level.engine && (stockfish || (!sfFailed && startStockfish())));
-    // With a clock, keep the engine search inside the time the computer has left.
-    // The computer never spends more than half of its time on one move, and keeps
-    // a small margin, so it does not lose on time while it waits for the engine.
-    let moveLevel = level;
-    if (useEngine && clockEnabled()) {
+    // With a clock, the computer thinks for a human-like time: fast in Bullet,
+    // slower in Blitz, Rapid and Classical, and much faster when time is low.
+    // In a fast game the search gets less time, so it can miss the best move.
+    // The rating stays the same: depth, Skill Level and noise do not change.
+    let target = 0;
+    if (clockEnabled()) {
         const used = clockRunning ? Math.max(0, performance.now() - clockLast) : 0;
         const remaining = Math.max(0, clocks[computerColor()] - used);
-        const left = engineClockBudget(level.engine.movetime, remaining, clockControl.inc * 1000);
-        if (level.engine.movetime > left) {
-            moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: left }) });
-        }
+        const incMs = clockControl.inc * 1000;
+        // The engine stays inside the time the computer has left.
+        const maxMove = useEngine
+            ? Math.min(level.engine.movetime, engineClockBudget(level.engine.movetime, remaining, incMs))
+            : level.time;
+        target = computerThinkTime(remaining, incMs, clockControl.category, maxMove);
     }
+    let moveLevel = level;
+    if (useEngine && target > 0) {
+        moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: Math.max(10, Math.min(level.engine.movetime, target)) }) });
+    }
+    const searchLevel = target > 0 && !level.engine
+        ? Object.assign({}, level, { time: Math.min(level.time, target) })
+        : level;
+    const started = performance.now();
+    let played = false;
     const finishWith = move => {
-        if (token !== computerToken || !thinking) return;
-        thinking = false;
-        if (move) {
+        if (played || token !== computerToken || !thinking) return;
+        if (!move) {
+            played = true;
+            thinking = false;
+            render();
+            return;
+        }
+        // A fast search (the built-in one) may end before the target time. Wait
+        // for the rest, so the computer moves at a natural pace.
+        const wait = target > 0 ? Math.max(0, Math.round(target - (performance.now() - started))) : 0;
+        played = true;
+        const play = () => {
+            if (token !== computerToken || !thinking) return;
+            thinking = false;
             doMove(move);
             scheduleComputerDrawOffer();
+        };
+        if (wait > 20) {
+            computerTimer = setTimeout(() => {
+                computerTimer = null;
+                play();
+            }, wait);
         } else {
-            render();
+            play();
         }
     };
     if (useEngine) {
         const current = state;
         requestEngineMove(current, moveLevel).then(result => {
-            if (token !== computerToken || !thinking) return;
+            if (played || token !== computerToken || !thinking) return;
             let move = null;
             if (result && result.bestmove) {
                 move = legalMoves(current).find(m => uciOf(m) === result.bestmove) || null;
             }
-            if (!move) move = pickComputerMove(current, level);
+            if (!move) move = pickComputerMove(current, searchLevel);
             finishWith(move);
         }).catch(() => {
-            if (token !== computerToken || !thinking) return;
-            finishWith(pickComputerMove(current, level));
+            if (played || token !== computerToken || !thinking) return;
+            finishWith(pickComputerMove(current, searchLevel));
         });
         return;
     }
-    finishWith(pickComputerMove(state, level));
+    finishWith(pickComputerMove(state, searchLevel));
 }
 
 // Depth for the Stockfish evaluation behind a draw decision.

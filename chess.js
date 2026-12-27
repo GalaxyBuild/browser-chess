@@ -455,6 +455,34 @@ function engineClockBudget(movetime, remaining, inc) {
     return Math.min(avail, Math.max(10, Math.round(budget)));
 }
 
+// Typical time (ms) the computer takes for one move in a game with a clock.
+// Bullet games are fast, Blitz is slower, Rapid and Classical are slower still.
+// The increment adds a share. `rand` is an optional number from 0 to 1: it
+// spreads the times so the computer does not always use the same time. The
+// result stays inside `movetime` (the level's own limit) and inside the time
+// left, so the computer does not lose on time. The rating itself does not
+// change: the level's depth and Skill Level stay the same.
+const THINK_BASE_MS = { Bullet: 220, Blitz: 900, Rapid: 2500, Classical: 4000 };
+const THINK_INC_SHARE = { Bullet: 0.15, Blitz: 0.4, Rapid: 0.4, Classical: 0.4 };
+const THINK_RESERVE_MS = 150;
+function computerThinkTime(remaining, inc, category, movetime, rand) {
+    const base = THINK_BASE_MS[category] || THINK_BASE_MS.Blitz;
+    const share = THINK_INC_SHARE[category] || 0.4;
+    const r = typeof rand === 'number' ? Math.min(1, Math.max(0, rand)) : Math.random();
+    const incMs = Math.max(0, inc);
+    let think = base * (0.6 + 0.7 * r) + incMs * share;
+    const avail = Math.max(0, remaining - THINK_RESERVE_MS);
+    if (avail <= 0) return 10;
+    if (remaining < 20000) {
+        // Low on time: think less, and use only a part of the increment.
+        think = Math.min(think, avail * 0.1 + incMs * share * 0.5);
+    }
+    think = Math.min(think, avail * 0.25);
+    if (movetime > 0) think = Math.min(think, movetime);
+    think = Math.min(think, avail);
+    return Math.max(10, Math.round(think));
+}
+
 const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
 
 // Standard algebraic notation (SAN) for a legal move. `state` is the position before the move.
@@ -1377,6 +1405,6 @@ if (typeof module !== 'undefined' && module.exports) {
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
-        DRAW_OFFER_CP
+        DRAW_OFFER_CP, computerThinkTime
     };
 }
