@@ -8,7 +8,7 @@ const {
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
-    temptingCapture, sacrificeOffer, MATE_SCORE
+    temptingCapture, sacrificeOffer, MATE_SCORE, DRAW_OFFER_CP
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -586,7 +586,8 @@ const qgd = analyzeGame(movesFromSAN(['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Bg5
 assert.ok(qgd.every(r => r.label === 'Book'), 'Queen\'s Gambit Declined moves should be Book');
 assert.ok(OPENING_BOOK.length >= 2000, 'the opening book should have at least 2000 lines');
 
-// 44. computerOffersDraw: offers when the position is nearly equal, not when either side is winning.
+// 44. computerOffersDraw: offers only when the position is really level, not when
+// either side has a win, even a small +2 or -2.
 assert.strictEqual(computerOffersDraw(createInitialState()), true, 'computer should offer a draw in the equal start position');
 s = emptyState('w');
 s.board[7][7] = { type: 'k', color: 'w' };
@@ -598,6 +599,26 @@ s.board[7][7] = { type: 'k', color: 'w' };
 s.board[0][0] = { type: 'k', color: 'b' };
 s.board[4][3] = { type: 'q', color: 'w' }; // White is up a queen
 assert.strictEqual(computerOffersDraw(s), false, 'computer should not offer a draw when it is losing');
+// A supplied engine evaluation: half a pawn each way is level, +2 or -2 is not.
+const start = createInitialState();
+assert.strictEqual(computerOffersDraw(start, 40), true, '+0.4 is level: offer');
+assert.strictEqual(computerOffersDraw(start, -40), true, '-0.4 is level: offer');
+assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP), true, '+0.5 is level: offer');
+assert.strictEqual(computerOffersDraw(start, DRAW_OFFER_CP + 1), false, 'just over +0.5: no offer');
+assert.strictEqual(computerOffersDraw(start, 200), false, '+2 with a clear win: no offer');
+assert.strictEqual(computerOffersDraw(start, -200), false, '-2 with a clear win for Black: no offer');
+assert.strictEqual(computerOffersDraw(start, 800), false, '+8: no offer');
+assert.strictEqual(computerOffersDraw(start, MATE_SCORE - 10), false, 'a forced mate for White: no offer');
+assert.strictEqual(computerOffersDraw(start, -(MATE_SCORE - 10)), false, 'a forced mate for Black: no offer');
+// Accepting a draw: with an engine evaluation the computer never accepts while it
+// is ahead, even by +0.2.
+assert.strictEqual(computerAcceptsDraw(start, 'b', 0), true, 'Black accepts at 0.0');
+assert.strictEqual(computerAcceptsDraw(start, 'b', 20), true, 'Black accepts when White is a bit better');
+assert.strictEqual(computerAcceptsDraw(start, 'b', -20), false, 'Black declines when Black is ahead by 0.2');
+assert.strictEqual(computerAcceptsDraw(start, 'b', -150), false, 'Black declines when Black is ahead by 1.5');
+assert.strictEqual(computerAcceptsDraw(start, 'b', 200), true, 'Black accepts when Black is losing by 2');
+assert.strictEqual(computerAcceptsDraw(start, 'w', 20), false, 'White declines when White is ahead by 0.2');
+assert.strictEqual(computerAcceptsDraw(start, 'w', -200), true, 'White accepts when White is losing by 2');
 
 // 45. toPGN writes the headers and the move text with the result.
 s = createInitialState();

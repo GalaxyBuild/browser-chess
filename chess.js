@@ -955,19 +955,31 @@ function evaluatePosition(state, level) {
     return state.turn === 'w' ? result.score : -result.score;
 }
 
+// A draw offer is only for a really level position: half a pawn either way.
+// A +2 position with a simple win is not level, so the computer does not offer there.
+const DRAW_OFFER_CP = 50;
+
 // The computer accepts a draw when it is not ahead and declines when it is winning.
 // `color` is the computer's color (default Black, where White's evaluation 0 or more
-// means the computer is not ahead).
-function computerAcceptsDraw(state, color) {
-    const white = evaluatePosition(state, { depth: 2, time: 600 });
+// means the computer is not ahead). `evalWhite` is optional: a stronger evaluation
+// from the caller (Stockfish) replaces the built-in search.
+function computerAcceptsDraw(state, color, evalWhite) {
+    const white = typeof evalWhite === 'number'
+        ? evalWhite
+        : evaluatePosition(state, { depth: 2, time: 600 });
     return (color === 'w' ? white <= 0 : white >= 0);
 }
 
-// The computer offers a draw when the position is nearly equal.
-// White's evaluation must be between -150 and +150 centipawns (one and a half pawns each way).
-function computerOffersDraw(state) {
-    const white = evaluatePosition(state, { depth: 3, time: 600 });
-    return white >= -150 && white <= 150;
+// The computer offers a draw only when the position is nearly equal: White's
+// evaluation within half a pawn each way, and no forced mate for either side.
+// `evalWhite` is optional: a stronger evaluation from the caller (Stockfish)
+// replaces the built-in search, so a clear win like +2 is seen.
+function computerOffersDraw(state, evalWhite) {
+    const white = typeof evalWhite === 'number'
+        ? evalWhite
+        : evaluatePosition(state, { depth: 4, time: 900 });
+    if (!isFinite(white) || Math.abs(white) > MATE_SCORE / 2) return false;
+    return white >= -DRAW_OFFER_CP && white <= DRAW_OFFER_CP;
 }
 
 // In Node the opening book comes from book.js. In the browser, book.js defines OPENING_BOOK first.
@@ -1364,6 +1376,7 @@ if (typeof module !== 'undefined' && module.exports) {
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN,
-        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE
+        TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
+        DRAW_OFFER_CP
     };
 }

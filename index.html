@@ -2144,7 +2144,34 @@ function playComputerMove(token) {
     finishWith(pickComputerMove(state, level));
 }
 
-// After the computer moves, it can offer a draw when the position is nearly equal.
+// Depth for the Stockfish evaluation behind a draw decision.
+const DRAW_DECISION_DEPTH = 12;
+
+// White's evaluation in centipawns for a draw decision. It uses the value that
+// the Stockfish eval bar found for this position when it is deep enough. If not,
+// it waits a little for the bar, then asks Stockfish directly, and falls back to
+// the built-in search. A clear +2 or -2 win is then seen, so the computer does not
+// offer or accept a draw in a winning position.
+async function drawDecisionEval(shown) {
+    const key = hashState(shown) + ':' + shown.turn;
+    if (showEval && (stockfish || (!sfFailed && startStockfish()))) {
+        for (let i = 0; i < 30; i++) {
+            if (evalKey !== key) break;
+            if (evalShownDepth >= DRAW_DECISION_DEPTH || evalDone) break;
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+        if (evalKey === key && (evalShownDepth >= DRAW_DECISION_DEPTH || evalDone)) {
+            return evalShownScore;
+        }
+        try {
+            const res = await sfEval(toFEN(shown), shown.turn, DRAW_DECISION_DEPTH, () => {});
+            if (res && typeof res.white === 'number') return res.white;
+        } catch (err) {}
+    }
+    return evaluatePosition(shown, { depth: 4, time: 900 });
+}
+
+// After the computer moves, it can offer a draw when the position is really level.
 // It offers at most once per game and not before move 20.
 function scheduleComputerDrawOffer() {
     if (mode !== 'pvc' || computerOfferedDraw || state.fullmove < 20) return;
@@ -2155,9 +2182,18 @@ function scheduleComputerDrawOffer() {
         if (token !== computerToken || mode !== 'pvc' || computerOfferedDraw) return;
         if (thinking || viewState || pendingPromotion || document.querySelector('.promotion-overlay')) return;
         if (extraResult || isOverStatus(getStatus(state))) return;
-        if (!computerOffersDraw(state)) return;
-        computerOfferedDraw = true;
-        showComputerDrawOffer();
+        const shown = state;
+        const key = hashState(shown) + ':' + shown.turn;
+        const stillOk = () => token === computerToken && mode === 'pvc' && !computerOfferedDraw &&
+            hashState(state) + ':' + state.turn === key && !thinking && !viewState &&
+            !pendingPromotion && !extraResult && !isOverStatus(getStatus(state)) &&
+            !document.querySelector('.promotion-overlay');
+        drawDecisionEval(shown).then(white => {
+            if (!stillOk()) return;
+            if (!computerOffersDraw(shown, white)) return;
+            computerOfferedDraw = true;
+            showComputerDrawOffer();
+        });
     }, 400);
 }
 
@@ -2909,17 +2945,32 @@ drawBtn.addEventListener('click', () => {
         showDrawOfferDialog();
         return;
     }
-    // The computer accepts a draw when it is not ahead.
-    if (computerAcceptsDraw(state, computerColor())) {
-        extraResult = { text: 'Draw agreed. Computer accepts.', winner: null };
-        note = '';
-        pauseClock();
-        render();
-        afterGameEnd();
-        return;
-    }
-    note = 'Computer declines the draw offer.';
+    // The computer accepts a draw when it is not ahead. The decision uses the
+    // Stockfish evaluation when it runs, so a clear win is not given away.
+    const shown = state;
+    const key = hashState(shown) + ':' + shown.turn;
+    const token = computerToken;
+    note = 'Computer is considering the draw offer...';
     render();
+    drawDecisionEval(shown).then(white => {
+        if (isGameOver() || viewState || pendingPromotion || token !== computerToken ||
+            hashState(state) + ':' + state.turn !== key) {
+            return;
+        }
+        if (computerAcceptsDraw(shown, computerColor(), white)) {
+            extraResult = { text: 'Draw agreed. Computer accepts.', winner: null };
+            note = '';
+            pauseClock();
+            render();
+            afterGameEnd();
+            return;
+        }
+        note = 'Computer declines the draw offer.';
+        render();
+    }).catch(() => {
+        note = '';
+        render();
+    });
 });
 
 // Two-player mode: the other player accepts or declines the draw.
