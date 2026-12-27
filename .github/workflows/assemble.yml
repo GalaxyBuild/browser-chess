@@ -14,9 +14,7 @@ jobs:
       - name: Fix patch context
         run: |
           set -e
-          git checkout -- .github/workflows/assemble.yml
           sed -i 's/checkmate, timeout, time out/checkmate, time out/' .push.patch
-          git diff --quiet .push.patch || git add .push.patch
       - name: Apply patch
         run: |
           set -e
@@ -34,6 +32,6 @@ jobs:
           git config user.name "GalaxyBuild"
           git config user.email "GalaxyBuild@users.noreply.github.com"
           git add index.html chess.js test.js README.md
-          git rm -q .push.patch
+          git rm -qf .push.patch
           git commit -m "Expand Brilliant and Tricky move labels"
           git push
