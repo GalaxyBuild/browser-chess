@@ -1,0 +1,25 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "0400c0cdbfd380d859e50d1b207a61182b6f03e35dda9e9862349e25847b2d4a  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "337c72721303f2a42a5aaaff465cf10e0f0eac6f"
+          test "$(git hash-object README.md)" = "75c90d796f7e33d6c6c6a57339355126fd76b90a"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Add Night board and piece theme"
+          git push origin HEAD:main
