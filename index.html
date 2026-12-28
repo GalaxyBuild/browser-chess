@@ -4875,36 +4875,52 @@ function maybeComputerMove() {
     }, clockEnabled() ? 100 : 300);
 }
 
+// How many engine lines the computer looks at to choose its move like a human.
+const COMPUTER_CHOICE_LINES = 5;
+
 // Pick and play the computer's move. Strong levels use Stockfish when it runs;
-// the other levels, and the fallback, use the built-in search.
-function playComputerMove(token) {
+// the other levels, and the fallback, use the built-in search. The think time
+// and the move choice follow a human player of the computer's rating: the time
+// comes from the clock and the position (many decent moves and a check take
+// longer, a forced move is quick), and the best move is most likely but other
+// decent moves also get a chance that grows with lower ratings and time trouble.
+// The rating still sets the Skill Level, depth and noise.
+async function playComputerMove(token) {
     const level = computerLevel;
     const useEngine = !!(level && level.engine && (stockfish || (!sfFailed && startStockfish())));
-    // With a clock, the computer thinks for a human-like time: fast in Bullet,
-    // slower in Blitz, Rapid and Classical, and much faster when time is low.
-    // In a fast game the search gets less time, so it can miss the best move.
-    // The rating stays the same: depth, Skill Level and noise do not change.
-    let target = 0;
-    if (clockEnabled()) {
+    const started = performance.now();
+    const shown = state;
+    const moveInfo = quietMoveStats(shown, { depth: 2, time: 120 });
+    if (!moveInfo.legalMoves) moveInfo.legalMoves = legalMoves(shown).length;
+    moveInfo.inCheck = isKingInCheck(shown.board, shown.turn);
+    const rated = !!level && typeof level.rating === 'number';
+    // With a clock the time comes from the clock and the increment. Without a
+    // clock the computer still takes a human-like time to think.
+    const hasClock = clockEnabled();
+    let remaining = 0;
+    let incMs = 0;
+    if (hasClock) {
         const used = clockRunning ? Math.max(0, performance.now() - clockLast) : 0;
-        const remaining = Math.max(0, clocks[computerColor()] - used);
-        const incMs = clockControl.inc * 1000;
-        // The engine stays inside the time the computer has left.
-        const maxMove = useEngine
-            ? Math.min(level.engine.movetime, engineClockBudget(level.engine.movetime, remaining, incMs))
-            : level.time;
-        target = computerThinkTime(remaining, incMs, clockControl.category, maxMove, undefined, {
-            legalMoves: legalMoves(state).length, inCheck: isKingInCheck(state.board, state.turn)
-        });
+        remaining = Math.max(0, clocks[computerColor()] - used);
+        incMs = clockControl.inc * 1000;
     }
-    let moveLevel = level;
-    if (useEngine && target > 0) {
-        moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: Math.max(10, Math.min(level.engine.movetime, target)) }) });
-    }
-    const searchLevel = target > 0 && !level.engine
+    const category = hasClock ? clockControl.category : 'Casual';
+    const maxMove = hasClock ? 0 : 20000;
+    const thinkOpts = rated
+        ? { rating: level.rating, legalMoves: moveInfo.legalMoves, inCheck: moveInfo.inCheck,
+            decentMoves: moveInfo.decentMoves, bestGap: moveInfo.bestGap, bookMove: isBookMove(shown.history || []) }
+        : { legalMoves: moveInfo.legalMoves, inCheck: moveInfo.inCheck };
+    const target = computerThinkTime(remaining, incMs, category, maxMove, undefined, thinkOpts);
+    // Time trouble makes a human player choose a worse move more often.
+    const pressure = hasClock ? Math.min(1, Math.max(0, (15000 - remaining) / 15000)) : 0;
+    const searchLevel = target > 0 && level && !level.engine
         ? Object.assign({}, level, { time: Math.min(level.time, target) })
         : level;
-    const started = performance.now();
+    let moveLevel = level;
+    if (useEngine && level && level.engine) {
+        const ms = Math.max(10, Math.round(target - (performance.now() - started)));
+        moveLevel = Object.assign({}, level, { engine: Object.assign({}, level.engine, { movetime: ms }) });
+    }
     let played = false;
     const finishWith = move => {
         if (played || token !== computerToken || !thinking) return;
@@ -4941,18 +4957,34 @@ function playComputerMove(token) {
     }
     if (useEngine) {
         const current = state;
-        requestEngineMove(current, moveLevel).then(result => {
+        try {
+            const result = await requestEngineMove(current, moveLevel);
             if (played || token !== computerToken || !thinking) return;
             let move = null;
-            if (result && result.bestmove) {
+            // Choose among the engine's best few moves like a human of this rating:
+            // the top move is most likely, other decent moves get a smaller chance.
+            const choices = [];
+            if (result && Array.isArray(result.lines)) {
+                const nowLegal = legalMoves(current);
+                for (const line of result.lines) {
+                    if (!line || !line.move) continue;
+                    const candidate = nowLegal.find(m => uciOf(m) === line.move);
+                    if (!candidate) continue;
+                    choices.push({ move: candidate, score: current.turn === 'w' ? line.white : -line.white });
+                }
+            }
+            if (choices.length > 0) {
+                move = pickHumanMove(choices, { rating: rated ? level.rating : 1500, timePressure: pressure });
+            }
+            if (!move && result && result.bestmove) {
                 move = legalMoves(current).find(m => uciOf(m) === result.bestmove) || null;
             }
             if (!move) move = pickComputerMove(current, searchLevel);
             finishWith(move);
-        }).catch(() => {
+        } catch (err) {
             if (played || token !== computerToken || !thinking) return;
             finishWith(pickComputerMove(current, searchLevel));
-        });
+        }
         return;
     }
     finishWith(pickComputerMove(state, searchLevel));
@@ -6683,6 +6715,7 @@ function requestEngineMove(shown, level) {
         const job = {
             fen: toFEN(shown), turn: shown.turn, mode: 'move',
             skill: e.skill, depth: e.depth, movetime: e.movetime,
+            multipv: COMPUTER_CHOICE_LINES, lines: [],
             shownDepth: 0, lastWhite: null, lastPv: null,
             cancelled: false, stopSent: false,
             done: resolve, fail: reject

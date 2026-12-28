@@ -482,11 +482,70 @@ function engineClockBudget(movetime, remaining, inc) {
 const THINK_BASE_MS = { Bullet: 150, Blitz: 750, Rapid: 2000, Classical: 3000 };
 const THINK_RESERVE_MS = 150;
 const THINK_MOVES_LEFT = 30; // rough number of moves the computer still has to play
+
+// Human-like think time for a player of the given rating. The time comes from
+// the clock (a share of the time left, plus most of the increment), and the
+// position makes it longer or shorter: many decent moves take longer to choose
+// between, a forced move is quick, a check takes a little longer. Weak players
+// think less than strong players, and every move has a skewed random spread, so
+// most moves are quick and now and then there is a long think. Low on time, the
+// player moves fast.
+const HUMAN_THINK_BASE_MS = { Bullet: 1200, Blitz: 3500, Rapid: 10000, Classical: 18000, Casual: 7000 };
+const HUMAN_THINK_RESERVE_MS = 250;
+function humanThinkTime(remaining, incMs, category, movetime, r, opts) {
+    const hasClock = remaining > 0 && category !== 'Casual' && category !== 'Unlimited';
+    const rating = Math.max(250, Math.min(3200, typeof opts.rating === 'number' ? opts.rating : 1500));
+    const baseCap = HUMAN_THINK_BASE_MS[category] || HUMAN_THINK_BASE_MS.Blitz;
+    // The share of the clock for this move: about one move out of 30, plus most
+    // of the increment. Never more than the time-control base for the category.
+    let budget = baseCap;
+    if (hasClock) budget = Math.min(baseCap, remaining / THINK_MOVES_LEFT + incMs * 0.8);
+    budget = Math.max(10, budget);
+    // Weaker players spend less time on their moves.
+    const ratingFactor = 0.45 + 0.65 * Math.min(1, Math.max(0, (rating - 250) / 2450));
+    // Number of decent moves: more good choices need more time to compare.
+    const decent = typeof opts.decentMoves === 'number' ? Math.min(6, Math.max(1, opts.decentMoves)) : 3;
+    let posFactor = 0.62 + 0.14 * decent; // 1: 0.76, 3: 1.04, 6: 1.46
+    // Known opening moves come quickly from memory.
+    if (opts.bookMove) posFactor *= 0.45;
+    if (typeof opts.legalMoves === 'number') {
+        const n = Math.min(40, Math.max(1, opts.legalMoves));
+        posFactor *= 0.8 + 0.4 * (n / 40);
+        if (n <= 1) posFactor *= 0.2; // a forced move is almost instant
+    }
+    if (opts.inCheck) posFactor *= 1.25;
+    if (typeof opts.bestGap === 'number') {
+        // A clear best move is quicker to find than a position with many equal moves.
+        posFactor *= 0.85 + 0.25 * Math.min(1, Math.max(0, 1 - opts.bestGap / 150));
+    }
+    // Skewed spread: 0.25x at the low end, 5x at the top. Many short moves and
+    // a few long thinks, not a flat range.
+    const shape = 0.25 + 4.75 * r * r * r;
+    let think = budget * ratingFactor * posFactor * shape;
+    // A long think can use part of the increment, like a human player does.
+    think += incMs * 0.3 * r * r;
+    if (hasClock) {
+        const avail = Math.max(0, remaining - HUMAN_THINK_RESERVE_MS);
+        if (avail <= 0) return 10;
+        // Keep time for the rest of the game, and move much faster in time trouble.
+        let cap = avail / THINK_MOVES_LEFT + incMs * 0.8;
+        if (remaining < 20000) cap = Math.min(cap, avail * 0.1 + incMs * 0.3);
+        think = Math.min(think, cap, avail * 0.25, avail);
+        if (remaining < 10000) think = Math.min(think, Math.max(10, avail * 0.06 + incMs * 0.2));
+    }
+    if (movetime > 0) think = Math.min(think, movetime);
+    return Math.max(10, Math.round(think));
+}
+
 function computerThinkTime(remaining, inc, category, movetime, rand, options) {
-    const base = THINK_BASE_MS[category] || THINK_BASE_MS.Blitz;
     const r = typeof rand === 'number' ? Math.min(1, Math.max(0, rand)) : Math.random();
     const opts = options || {};
     const incMs = Math.max(0, inc);
+    // With a rating, use the human model for every computer mode.
+    if (typeof opts.rating === 'number') {
+        return humanThinkTime(remaining, incMs, category, movetime, r, opts);
+    }
+    const base = THINK_BASE_MS[category] || THINK_BASE_MS.Blitz;
     // Skewed spread: 0.25x at the low end, 5x at the top. Many short moves and
     // a few long thinks, not a flat range.
     const shape = 0.25 + 4.75 * r * r * r;
@@ -509,6 +568,83 @@ function computerThinkTime(remaining, inc, category, movetime, rand, options) {
     think = Math.min(think, cap, avail * 0.25, avail);
     if (movetime > 0) think = Math.min(think, movetime);
     return Math.max(10, Math.round(think));
+}
+
+// Quick look at the position for the computer's think time: how many legal moves
+// there are, whether it is check, how many moves look decent (within 80 cp of
+// the best) and the gap between the best and the second best move. It uses a
+// shallow built-in search, so it stays fast.
+function quietMoveStats(state, opts) {
+    const o = opts || {};
+    const moves = legalMoves(state);
+    const info = {
+        legalMoves: moves.length,
+        inCheck: isKingInCheck(state.board, state.turn),
+        decentMoves: 1,
+        bestGap: 0
+    };
+    if (moves.length === 0) return info;
+    if (moves.length === 1) { info.bestGap = 999; return info; }
+    const depth = Math.max(1, Math.min(3, o.depth || 2));
+    const ctx = createSearchContext(o.time || 120);
+    const scores = [];
+    for (const move of moves) {
+        const child = childState(state, applyMove(state, move));
+        const score = -negamax(ctx, child, depth - 1, -INF, INF, 1);
+        if (ctx.stop) break;
+        scores.push(score);
+    }
+    if (scores.length === 0) return info;
+    scores.sort((a, b) => b - a);
+    const best = scores[0];
+    let decent = 0;
+    for (const s of scores) {
+        if (best - s <= 80) decent++;
+    }
+    info.decentMoves = Math.max(1, decent);
+    info.bestGap = scores.length > 1 ? Math.min(999, Math.max(0, best - scores[1])) : 999;
+    return info;
+}
+
+// How much worse than the best move a player of the given rating may play, in
+// centipawns. A stronger rating keeps a tighter spread; time trouble widens it.
+function humanMoveTemperature(rating, timePressure) {
+    const r = typeof rating === 'number' ? Math.max(250, Math.min(3200, rating)) : 1500;
+    const base = 8 + Math.max(0, 2000 - r) * 0.05; // 250: ~95, 1500: ~33, 2000+: 8
+    const p = typeof timePressure === 'number' ? Math.max(0, Math.min(1, timePressure)) : 0;
+    return base * (1 + 1.5 * p);
+}
+
+// Pick one move among the computer's candidate lines like a human of the given
+// rating would: the best move is most likely, but other decent moves also get a
+// chance. The chance depends on the rating and on time pressure. `candidates`
+// holds { move, score } with the score from the mover's point of view.
+function pickHumanMove(candidates, options, rand) {
+    rand = rand || Math.random;
+    const opts = options || {};
+    const list = [];
+    for (const c of candidates || []) {
+        if (c && c.move && typeof c.score === 'number' && Number.isFinite(c.score)) list.push(c);
+    }
+    if (list.length === 0) return null;
+    list.sort((a, b) => b.score - a.score);
+    if (list.length === 1) return list[0].move;
+    const best = list[0].score;
+    const temp = humanMoveTemperature(opts.rating, opts.timePressure);
+    const spread = Math.max(120, temp * 4);
+    const pool = list.filter(c => best - c.score <= spread);
+    let total = 0;
+    const weights = pool.map(c => {
+        const w = Math.exp(-(best - c.score) / temp);
+        total += w;
+        return w;
+    });
+    let pick = rand() * total;
+    for (let i = 0; i < pool.length; i++) {
+        pick -= weights[i];
+        if (pick <= 0) return pool[i].move;
+    }
+    return pool[pool.length - 1].move;
 }
 
 const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
@@ -1663,6 +1799,7 @@ if (typeof module !== 'undefined' && module.exports) {
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
-        DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime
+        DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
+        quietMoveStats, humanMoveTemperature, pickHumanMove
     };
 }

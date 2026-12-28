@@ -9,7 +9,8 @@ const {
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
     temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
-    MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime
+    MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
+    quietMoveStats, pickHumanMove
 } = require('./chess.js');
 
 function move(state, fr, fc, tr, tc, promo) {
@@ -1147,6 +1148,61 @@ for (let i = 0; i < 60; i++) {
     assert.ok(left > 0, 'time is left after move ' + (i + 1) + ' of 1+0');
 }
 
+
+// 64b. Human-like time and move choice for the computer of a given rating.
+// The time comes from the clock and from the position.
+const hClass = (left, dec, rating, r) => computerThinkTime(left, 0, 'Classical', 0, r, { rating, legalMoves: 30, inCheck: false, decentMoves: dec, bestGap: 40 });
+const hTypical = hClass(1800000, 3, 1500, 0.5);
+assert.ok(hTypical > 2000, 'classical human think is several seconds (got ' + hTypical + 'ms)');
+const manyDecent = computerThinkTime(1800000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 7, bestGap: 10 });
+const fewDecent = computerThinkTime(1800000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 1, bestGap: 300 });
+assert.ok(manyDecent > fewDecent * 1.5, 'more decent moves take longer');
+assert.ok(computerThinkTime(1800000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 1, decentMoves: 1, bestGap: 999 }) < fewDecent, 'a forced move is quick');
+assert.ok(computerThinkTime(1800000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40, inCheck: true }) > hTypical, 'a check takes a little longer');
+assert.ok(hClass(1800000, 3, 2400, 0.5) > hTypical, 'a stronger rating thinks longer');
+assert.ok(computerThinkTime(1800000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40, bookMove: true }) < hTypical, 'a known opening move is quick');
+assert.ok(computerThinkTime(30000, 0, 'Bullet', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40 }) < hTypical, 'Bullet is faster than Classical');
+assert.ok(computerThinkTime(1000, 0, 'Classical', 0, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40 }) < 200, 'low time: quick move');
+const casualThink = computerThinkTime(0, 0, 'Casual', 20000, 0.5, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40 });
+assert.ok(casualThink >= 1000 && casualThink <= 20000, 'without a clock the computer still thinks like a human (got ' + casualThink + 'ms)');
+// A whole 30+0 game with a human-like 1500: realistic time use and time left.
+let hleft = 1800000;
+for (let i = 0; i < 60; i++) {
+    const t = computerThinkTime(hleft, 0, 'Classical', 0, (i % 10) / 10, { rating: 1500, legalMoves: 30, decentMoves: 3, bestGap: 40 });
+    assert.ok(t > 0 && t < hleft + 1000, 'human think time fits the clock');
+    hleft -= t;
+    assert.ok(hleft > 0, 'time is left after move ' + (i + 1) + ' of 30+0');
+}
+// Quick position stats: legal moves, check, decent moves.
+const startStats = quietMoveStats(createInitialState());
+assert.strictEqual(startStats.legalMoves, 20, 'start has 20 legal moves');
+assert.ok(startStats.decentMoves >= 1 && startStats.decentMoves <= 20, 'start has a decent move count');
+let forced = emptyState('w');
+forced.board[7][0] = { type: 'k', color: 'w' };
+forced.board[6][0] = { type: 'p', color: 'w' };
+forced.board[7][1] = { type: 'r', color: 'b' };
+forced.board[0][7] = { type: 'k', color: 'b' };
+const forcedStats = quietMoveStats(forced);
+assert.strictEqual(forcedStats.legalMoves, 1, 'in check with one legal reply');
+assert.strictEqual(forcedStats.inCheck, true, 'in check is reported');
+assert.strictEqual(forcedStats.decentMoves, 1, 'one decent move in a forced position');
+// Human move choice: the rating sets the chance of other moves.
+const cands = [{ move: 'best', score: 0 }, { move: 'second', score: -30 }, { move: 'third', score: -80 }, { move: 'bad', score: -250 }];
+let hseed = 12345;
+const hrnd = () => { hseed = (hseed * 16807) % 2147483647; return hseed / 2147483647; };
+const bestCount = opts => {
+    hseed = 12345;
+    let n = 0;
+    for (let i = 0; i < 400; i++) if (pickHumanMove(cands, opts, hrnd) === 'best') n++;
+    return n;
+};
+const strongBest = bestCount({ rating: 2800 });
+const weakBest = bestCount({ rating: 500 });
+assert.ok(strongBest > weakBest, 'a stronger rating plays the best move more often');
+assert.ok(strongBest >= 350, 'a strong rating nearly always plays the best move (got ' + strongBest + '/400)');
+assert.ok(bestCount({ rating: 1500, timePressure: 1 }) < bestCount({ rating: 1500 }), 'time trouble makes worse moves more likely');
+assert.strictEqual(pickHumanMove([{ move: 'only', score: 0 }], { rating: 800 }, hrnd), 'only', 'one candidate is returned');
+assert.strictEqual(pickHumanMove([], { rating: 800 }, hrnd), null, 'no candidates gives null');
 
 // 65. Expanded Brilliant and Tricky.
 // Brilliant: the sacrifice can be a piece that was NOT moved.
