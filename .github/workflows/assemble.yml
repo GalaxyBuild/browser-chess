@@ -1,0 +1,26 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "be03ba0771803b9bcdb0b092fcf816be38cd4655162eb243f313cd85c95ea2fe  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "4e7cefa2c353761dcc077f0451ae8216d5f7f6d1"
+          test "$(git hash-object README.md)" = "fca88efddd54113217444c2a48c96f844c0e04dc"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Relax screenshot import legality rules"
+          git push origin HEAD:main
