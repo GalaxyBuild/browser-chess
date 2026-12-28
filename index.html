@@ -5380,6 +5380,18 @@ function renderAnalysis() {
         div.addEventListener('click', () => showAnalysisPosition(index + 1));
         analysisListEl.appendChild(div);
     });
+    // Keep the active move in view inside the list, so the list follows the board
+    // as you step up and down the moves.
+    const activeRow = analysisListEl.querySelector('.analysis-row.active');
+    if (activeRow && analysisListEl.clientHeight > 0) {
+        const listRect = analysisListEl.getBoundingClientRect();
+        const rowRect = activeRow.getBoundingClientRect();
+        if (rowRect.top < listRect.top) {
+            analysisListEl.scrollTop -= listRect.top - rowRect.top + 4;
+        } else if (rowRect.bottom > listRect.bottom) {
+            analysisListEl.scrollTop += rowRect.bottom - listRect.bottom + 4;
+        }
+    }
     const playerName = side => {
         if (mode === 'pvc') return side === playerColor ? 'Player' : `Computer (${computerLevel.rating})`;
         return colorName(side);
@@ -5479,7 +5491,8 @@ function showAnalysisPosition(plies) {
     legalForSelected = [];
     note = reviewNote();
     render();
-    renderAnalysis();
+    // While the analysis runs there are no rows yet, and the card shows progress.
+    if (!analyzing) renderAnalysis();
 }
 
 // Play a move on the analysis board. It is a variation only; the game does not change.
@@ -5546,7 +5559,7 @@ analysisBackBtn.addEventListener('click', () => {
 });
 
 analysisStartBtn.addEventListener('click', () => {
-    if (analysisRows.length === 0) return;
+    if (gameMoves.length === 0) return;
     showAnalysisPosition(0);
 });
 
@@ -5556,7 +5569,7 @@ document.addEventListener('keydown', e => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (!freeAnalysis && (analysisRows.length === 0 || !inReview() || !isGameOver())) return;
+    if (!freeAnalysis && ((!analyzing && analysisRows.length === 0) || !inReview() || !isGameOver())) return;
     if (!inReview()) return;
     if (thinking || pendingPromotion) return;
     if (document.querySelector('.promotion-overlay')) return;
@@ -5579,7 +5592,7 @@ document.addEventListener('keydown', e => {
         lastMove = null;
         note = '';
         render();
-        renderAnalysis();
+        if (!analyzing) renderAnalysis();
         return;
     }
     const next = Math.max(0, Math.min(gameMoves.length, current + step));
