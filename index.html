@@ -267,8 +267,7 @@ select:disabled {
 }
 
 /* The Review tab has its own controls; the game status line is only for Play. */
-.board-section[data-view="review"] .status-bar,
-.board-section[data-view="review"] .clock-bar {
+.board-section[data-view="review"] .status-bar {
     display: none;
 }
 
@@ -3147,6 +3146,7 @@ function fitReviewBoard() {
     const availW = boardSectionEl.clientWidth - evalBar.offsetWidth - wrapGap;
     // Room below the board: the arrows and the Stockfish card.
     let usedH = 8;
+    if (!clockBarEl.hidden) usedH += clockBarEl.offsetHeight + 10;
     if (!reviewNavEl.hidden) usedH += reviewNavEl.offsetHeight + 8;
     if (!reviewEngineCardEl.hidden) usedH += reviewEngineCardEl.offsetHeight + 10;
     const size = Math.max(180, Math.min(Math.floor(availH - usedH), Math.floor(availW), 600));
@@ -4483,6 +4483,8 @@ function doMove(move) {
         if (clockRunning && clockEnabled()) {
             clocks[piece.color] += clockControl.inc * 1000;
             clockLast = performance.now();
+            // Keep the clock times at this position, so the review can show them.
+            gameMoves[gameMoves.length - 1].clocks = { w: Math.round(clocks.w), b: Math.round(clocks.b) };
         }
         lastMove = { from: move.from, to: move.to };
         saveGame();
@@ -4704,25 +4706,55 @@ function clockLabel(color) {
     return colorName(color) + ' (You)';
 }
 
+// True when the game was played with a clock and has saved times per move.
+function gameHasClockTimes() {
+    return clockEnabled() && gameMoves.some(m => m && m.clocks
+        && typeof m.clocks.w === 'number' && typeof m.clocks.b === 'number');
+}
+
+// The clock times after `plies` moves of the game, or null when they are unknown.
+function clockTimesAtPly(plies) {
+    if (!gameHasClockTimes() || plies < 0) return null;
+    if (plies === 0) return { w: clockControl.base * 1000, b: clockControl.base * 1000 };
+    const move = gameMoves[plies - 1];
+    if (move && move.clocks && typeof move.clocks.w === 'number' && typeof move.clocks.b === 'number') {
+        return { w: move.clocks.w, b: move.clocks.b };
+    }
+    return null;
+}
+
+// Clock times of the position shown now in a review or in a browsed Play game.
+function viewedClockTimes() {
+    const inGameReview = activeTab === 'review' && !freeAnalysis && !editorMode && reviewView === 'game';
+    const inPlayBrowse = activeTab === 'play' && playView === 'game' && !!viewState;
+    if (!inGameReview && !inPlayBrowse) return null;
+    const ply = viewState ? viewPly : gameMoves.length;
+    return clockTimesAtPly(Math.max(0, Math.min(gameMoves.length, ply)));
+}
+
 function updateClockDisplay() {
-    const on = clockEnabled();
+    const viewed = viewedClockTimes();
+    const on = viewed ? true : clockEnabled();
     if (clockBarEl.hidden === on) {
         clockBarEl.hidden = !on;
         if (activeTab === 'play' && playView === 'game') fitPlayBoard();
+        else if (activeTab === 'review') fitReviewBoard();
     }
     if (!on) return;
     const now = performance.now();
     const over = isGameOver();
+    const sideToMove = viewed ? activeState().turn : state.turn;
     for (const color of ['w', 'b']) {
-        let ms = clocks[color];
-        if (clockRunning && state.turn === color) ms = Math.max(0, ms - (now - clockLast));
+        let ms = viewed ? viewed[color] : clocks[color];
+        if (!viewed && clockRunning && state.turn === color) ms = Math.max(0, ms - (now - clockLast));
         clockTimeEls[color].textContent = formatClock(ms);
         clockNameEls[color].textContent = clockLabel(color);
         const box = clockEls[color];
-        box.classList.toggle('active', clockRunning && state.turn === color && !over);
+        const activeSide = viewed ? (sideToMove === color && !over) : (clockRunning && state.turn === color && !over);
+        box.classList.toggle('active', activeSide);
         box.classList.toggle('low', ms < 20000 && ms >= 10000);
         box.classList.toggle('critical', ms < 10000);
-        box.classList.toggle('idle', !clockRunning);
+        box.classList.toggle('idle', viewed ? false : !clockRunning);
     }
 }
 
