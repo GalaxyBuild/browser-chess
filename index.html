@@ -2849,7 +2849,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -7853,7 +7853,8 @@ function popVariation() {
     if (!freeAnalysis) renderAnalysis();
 }
 
-analysisBackBtn.addEventListener('click', () => {
+// Show the final position of the game in the review.
+function showReviewFinal() {
     viewState = null;
     viewPly = -1;
     analysisLine = [];
@@ -7862,7 +7863,9 @@ analysisBackBtn.addEventListener('click', () => {
     note = '';
     render();
     if (analysisRows.length > 0) renderAnalysis();
-});
+}
+
+analysisBackBtn.addEventListener('click', showReviewFinal);
 
 analysisStartBtn.addEventListener('click', () => {
     if (gameMoves.length === 0) return;
@@ -7875,10 +7878,12 @@ analysisStartBtn.addEventListener('click', () => {
 // switch between the variations of a branch. The on-screen arrow buttons below
 // the board call the same function. In a Play game the same left and right keys
 // look back and forward through the moves played so far (see stepPlayArrow).
+// Up jumps to the start position and Down jumps to the final or live position
+// (see stepJumpArrow).
 document.addEventListener('keydown', e => {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (stepReviewArrow(e.key) || stepPlayArrow(e.key)) e.preventDefault();
+    if (stepReviewArrow(e.key) || stepPlayArrow(e.key) || stepJumpArrow(e.key)) e.preventDefault();
 });
 
 function stepReviewArrow(key) {
@@ -7947,6 +7952,30 @@ function stepPlayArrow(key) {
     }
     showPlayPosition(viewPly + 1);
     return true;
+}
+
+// Up and Down jump to the start or the final position: the live position in a
+// Play game, or the last position of the game in the game review.
+function stepJumpArrow(key) {
+    if (key !== 'ArrowUp' && key !== 'ArrowDown') return false;
+    if (pendingPromotion || document.querySelector('.promotion-overlay')) return false;
+    if (activeTab === 'play' && playView === 'game' && !inReview()) {
+        if (key === 'ArrowUp') {
+            if (gameMoves.length > 0) showPlayPosition(0);
+            return true;
+        }
+        if (viewState && leavePlayBrowse()) render();
+        return true;
+    }
+    if (activeTab === 'review' && !freeAnalysis && !editorMode && reviewView === 'game' && inReview()) {
+        if (key === 'ArrowUp') {
+            if (!(viewState && viewPly === 0 && analysisLine.length === 0)) showAnalysisPosition(0);
+            return true;
+        }
+        if (viewState) showReviewFinal();
+        return true;
+    }
+    return false;
 }
 
 // Replay the Play game up to `plies` moves and show that position on the board.
