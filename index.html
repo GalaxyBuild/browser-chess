@@ -4855,8 +4855,31 @@ function updateButtons() {
     resignBtn.disabled = busy;
     drawBtn.disabled = busy;
     takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview());
-    analyzeBtn.disabled = !over || thinking || gameMoves.length === 0 || analyzing;
-    analyzeBtn.textContent = analyzing ? 'Analyzing...' : 'Analyze game';
+    // The Analyze button is green only when it can start a new analysis: a game
+    // with no analysis yet, or a game analyzed at a lower depth than the depth
+    // picked now. A game that is already analyzed at this depth or deeper shows
+    // "Analyzed (depth N)" and cannot be analyzed again at the same depth.
+    const depthPicked = parseInt(analysisDepthSelect.value, 10) || SF_ANALYSIS_DEPTH;
+    const analyzed = analysisRows.length > 0;
+    const canGoDeeper = analyzed && depthPicked > analysisDepthUsed;
+    analyzeBtn.classList.toggle('primary-btn', analyzing || !analyzed || canGoDeeper);
+    if (analyzing) {
+        analyzeBtn.textContent = 'Analyzing...';
+        analyzeBtn.disabled = true;
+        analyzeBtn.title = '';
+    } else if (analyzed && !canGoDeeper) {
+        analyzeBtn.textContent = 'Analyzed (depth ' + analysisDepthUsed + ')';
+        analyzeBtn.disabled = true;
+        analyzeBtn.title = 'This game is analyzed at depth ' + analysisDepthUsed + '. Pick a higher depth to analyze it again.';
+    } else if (canGoDeeper) {
+        analyzeBtn.textContent = 'Analyze deeper (depth ' + depthPicked + ')';
+        analyzeBtn.disabled = !over || thinking || gameMoves.length === 0;
+        analyzeBtn.title = 'Analyze this game again at depth ' + depthPicked + '. This replaces the analysis shown now.';
+    } else {
+        analyzeBtn.textContent = 'Analyze game';
+        analyzeBtn.disabled = !over || thinking || gameMoves.length === 0;
+        analyzeBtn.title = 'Analyze every move of this game with Stockfish.';
+    }
     analysisDepthSelect.disabled = analyzing;
     if (reviewGameOpenBtn) reviewGameOpenBtn.disabled = !over || gameMoves.length === 0 || analyzing;
     evalToggleBtn.textContent = showEval ? 'On' : 'Off';
@@ -5317,8 +5340,8 @@ function applyDepth(value, save) {
     if (save) saveSettings();
 }
 
-analysisDepthSelect.addEventListener('change', () => applyDepth(analysisDepthSelect.value, true));
-if (settingsDepthSelect) settingsDepthSelect.addEventListener('change', () => applyDepth(settingsDepthSelect.value, true));
+analysisDepthSelect.addEventListener('change', () => { applyDepth(analysisDepthSelect.value, true); updateButtons(); });
+if (settingsDepthSelect) settingsDepthSelect.addEventListener('change', () => { applyDepth(settingsDepthSelect.value, true); updateButtons(); });
 
 // Clear the saved game and start again with a new board.
 if (clearSavedBtn) clearSavedBtn.addEventListener('click', () => {
@@ -5479,8 +5502,16 @@ reviewGameOpenBtn.addEventListener('click', () => {
 });
 
 // Leave the game review, the editor or the analysis board and show the Review hub.
-function backToReviewHub() {
-    if (analyzing) return;
+// With force (a click on the Review tab), leave even while an analysis runs; the
+// running analysis stops and is not saved.
+function backToReviewHub(force) {
+    if (analyzing && !force) return;
+    const stopped = analyzing && force;
+    if (stopped) {
+        analysisToken++;
+        analyzing = false;
+        sfAnalyzing = false;
+    }
     if (viewState) {
         viewState = null;
         viewPly = -1;
@@ -5505,10 +5536,11 @@ function backToReviewHub() {
     render();
     updateButtons();
     updateEvalBar();
+    if (stopped) renderAnalysis();
 }
 
-reviewHubBtn.addEventListener('click', backToReviewHub);
-analysisBoardBackBtn.addEventListener('click', backToReviewHub);
+reviewHubBtn.addEventListener('click', () => backToReviewHub());
+analysisBoardBackBtn.addEventListener('click', () => backToReviewHub());
 
 // ---- Board Editor ----
 
@@ -6667,9 +6699,11 @@ function analyzeGameBuiltIn(moves, rows) {
 
 analyzeBtn.addEventListener('click', () => {
     if (!isGameOver() || thinking || analyzing) return;
+    const depth = parseInt(analysisDepthSelect.value, 10) || SF_ANALYSIS_DEPTH;
+    // A game that already has an analysis at this depth or deeper is not analyzed again.
+    if (analysisRows.length > 0 && depth <= analysisDepthUsed) return;
     const token = ++analysisToken;
     const moves = gameMoves.slice();
-    const depth = parseInt(analysisDepthSelect.value, 10) || SF_ANALYSIS_DEPTH;
     analysisDepthUsed = depth;
     analyzing = true;
     analysisRows = [];
@@ -7212,6 +7246,12 @@ document.addEventListener('keydown', e => {
 tabListEl.addEventListener('click', e => {
     const btn = e.target.closest('.tab-btn');
     if (!btn) return;
+    // Click Review again from Game Review, the Analysis Board or the Board
+    // Editor: go back to the main Review page.
+    if (btn.dataset.tab === 'review' && activeTab === 'review' && reviewView !== 'hub') {
+        backToReviewHub(true);
+        return;
+    }
     setTab(btn.dataset.tab);
 });
 tabListEl.addEventListener('keydown', e => {
