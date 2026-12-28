@@ -1,0 +1,31 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble and push
+        run: |
+          set -euo pipefail
+          cat .push.b64.* > payload.b64
+          base64 -d payload.b64 > apply.patch
+          test "$(sha256sum apply.patch | cut -d' ' -f1)" = "36510cc5e88b36832547c1204547f2f54edeea60af3ec7f3a7f2a08e3563e46e"
+          git apply --index apply.patch
+          test "$(git hash-object index.html)" = "8e1f780ac97bbae10d222bc30809ff6d07ac346a"
+          test "$(git hash-object README.md)" = "1db2e6655e058f3fccda533a9d3b13b1750187a6"
+          test "$(git hash-object test.js)" = "4ebb9bc7ec79ebefd6be8fe843e54991f0874b18"
+          test "$(git hash-object dgt.js)" = "5f0d597265bb9883368612747dc7dcfcc19eb287"
+          git add index.html README.md test.js dgt.js
+          git rm -q .github/workflows/assemble.yml .push.go .push.b64.*
+          git config user.name "GalaxyBuild"
+          git config user.email "wriddhinandan@gmail.com"
+          git commit -m "Connect a DGT board to the live analysis board"
+          git push origin HEAD:main
