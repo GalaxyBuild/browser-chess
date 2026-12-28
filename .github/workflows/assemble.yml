@@ -1,0 +1,30 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.go'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "089f2448b4063b5639aeacb59d9f0c097a4837c9c6dac7c14907b69f709d2296"
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "5e2bacaeb5a28eddbbc824f5a29f5d2d45aa53dc"
+          test "$(git hash-object chess.js)" = "3f75d4db92cf1928df4f1d16a3b22a955759d869"
+          test "$(git hash-object test.js)" = "5a3a99a25223c98702048141640caa464d4bb719"
+          test "$(git hash-object README.md)" = "4acf204d1571a78429aa8b07de1101df791972d8"
+          git add index.html chess.js test.js README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Fix Tricky check candidates, show the last-move shade in review, and add arrow-key browsing in Play"
+          git push
