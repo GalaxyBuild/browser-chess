@@ -1,0 +1,27 @@
+name: assemble
+on: push
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    if: github.event.head_commit.message == 'Assemble move tags and DGT toggles'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patch and push
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > apply.patch
+          echo "36b6825b76830a58baadf368d64bfc4c71872737f4e7f0a3fab897ba631a9184  apply.patch" | sha256sum -c -
+          git -c core.autocrlf=false apply apply.patch
+          test "$(git hash-object index.html)" = "244626f72ecb33f1be78877cb145ee97295703a4"
+          test "$(git hash-object README.md)" = "122df9946c6a2f592db48ee75e445c8d0ab16b09"
+          git add index.html README.md
+          git rm -q .github/workflows/apply.yml .push.b64.00 .push.b64.01 .push.b64.02 .push.b64.03 .push.b64.04 .push.b64.05 .push.b64.06 .push.b64.07 .push.b64.08
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Add DGT display toggles and move classification tags"
+          git push origin HEAD:main
