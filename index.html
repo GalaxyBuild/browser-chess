@@ -50,7 +50,7 @@ h1 {
 }
 
 .app {
-    max-width: 1060px;
+    max-width: 1120px;
     margin: 0 auto;
     padding: 0 18px 48px;
     display: flex;
@@ -330,7 +330,7 @@ select:disabled {
 }
 
 .board-wrap {
-    flex: 0 1 600px;
+    flex: 0 1 700px;
     display: flex;
     gap: 10px;
     align-items: stretch;
@@ -548,8 +548,9 @@ body.piece-dragging .square.selected {
 }
 
 .piece .piece-icon {
-    width: 100%;
-    height: 100%;
+    flex: 0 0 auto;
+    width: 118%;
+    height: 118%;
     filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
@@ -2848,7 +2849,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move, and the Clear square highlight and Clear arrows buttons clear them for the current position. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move, and the Clear square highlight and Clear arrows buttons clear them for the current position. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -2870,7 +2871,12 @@ const BOARD_THEMES = [
     { id: 'green', name: 'Green', light: '#eeeed2', dark: '#769656', coord: '#3f4d2e', last: 'rgba(246, 246, 105, 0.55)' },
     { id: 'blue', name: 'Blue', light: '#dee3e6', dark: '#8ca2ad', coord: '#2f3e46', last: 'rgba(155, 199, 0, 0.45)' },
     { id: 'grey', name: 'Grey', light: '#e8e6e3', dark: '#9a978f', coord: '#33312d', last: 'rgba(155, 199, 0, 0.45)' },
-    { id: 'purple', name: 'Purple', light: '#e9e1f3', dark: '#9171a8', coord: '#3d2b4f', last: 'rgba(155, 199, 0, 0.45)' }
+    { id: 'purple', name: 'Purple', light: '#e9e1f3', dark: '#9171a8', coord: '#3d2b4f', last: 'rgba(155, 199, 0, 0.45)' },
+    { id: 'red', name: 'Red', light: '#f6dfd3', dark: '#c97b63', coord: '#552b1f', last: 'rgba(255, 235, 59, 0.5)' },
+    { id: 'orange', name: 'Orange', light: '#fbe6cf', dark: '#e09a54', coord: '#5c3a17', last: 'rgba(255, 235, 59, 0.5)' },
+    { id: 'turquoise', name: 'Turquoise', light: '#d9f0ec', dark: '#4f9e95', coord: '#1d4a44', last: 'rgba(255, 241, 118, 0.5)' },
+    { id: 'ice', name: 'Ice', light: '#e6f0f7', dark: '#82a9c6', coord: '#263f4d', last: 'rgba(255, 241, 118, 0.5)' },
+    { id: 'paper', name: 'Paper', light: '#fbfbf8', dark: '#c3c0b6', coord: '#3a372f', last: 'rgba(155, 199, 0, 0.45)' }
 ];
 const PIECE_SETS = [
     { id: 'classic', name: 'Classic' },
@@ -3077,7 +3083,7 @@ function fitPlayBoard() {
     const wrapGap = parseFloat(getComputedStyle(wrap).columnGap) || 0;
     let availW = boardSectionEl.clientWidth - evalBar.offsetWidth - wrapGap;
     if (window.matchMedia('(min-width: 821px)').matches) availW -= 280;
-    const size = Math.max(200, Math.min(Math.floor(areaH), Math.floor(availW), 700));
+    const size = Math.max(200, Math.min(Math.floor(areaH), Math.floor(availW), 760));
     boardSectionEl.style.setProperty('--play-board', size + 'px');
 }
 
@@ -3104,7 +3110,7 @@ function fitReviewBoard() {
     let usedH = 8;
     if (!reviewNavEl.hidden) usedH += reviewNavEl.offsetHeight + 8;
     if (!reviewEngineCardEl.hidden) usedH += reviewEngineCardEl.offsetHeight + 10;
-    const size = Math.max(180, Math.min(Math.floor(availH - usedH), Math.floor(availW), 560));
+    const size = Math.max(180, Math.min(Math.floor(availH - usedH), Math.floor(availW), 600));
     boardSectionEl.style.setProperty('--review-board', size + 'px');
 }
 
@@ -4217,6 +4223,13 @@ function onPiecePointerDown(e, r, c) {
     const premoveNow = premoveSide();
     const asPremove = !inReview() && piece && premoveNow !== null && piece.color === premoveNow;
     if (!asPremove && thinking) return;
+    // Start a drag only when the pointer is on the piece or close to it, not
+    // anywhere in its square. A farther press is a normal square click.
+    const hit = e.currentTarget.getBoundingClientRect();
+    const hitDx = e.clientX - (hit.left + hit.width / 2);
+    const hitDy = e.clientY - (hit.top + hit.height / 2);
+    const grabRadius = Math.min(hit.width, hit.height) * 0.42;
+    if (hitDx * hitDx + hitDy * hitDy > grabRadius * grabRadius) return;
     e.preventDefault();
 
     const wasSelected = !!(selected && selected.r === r && selected.c === c);
