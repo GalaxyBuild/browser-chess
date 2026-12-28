@@ -1,0 +1,28 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "7a37272eb29cc4c33e8ff2a34677e89f458bea73a59914f1fba0c945ea060262  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "c4aae4c7eda3edcbf86c39ef627cb09d7b75b8ea"
+          test "$(git hash-object chess.js)" = "b889593c8d705564b50e357adcf8a23aa5edf036"
+          test "$(git hash-object README.md)" = "b1a0884228a76488a91228a32b056804500fe1d1"
+          test "$(git hash-object test.js)" = "5fab85a2983604fcc2a778534fe036e252c6f0b7"
+          git add index.html chess.js README.md test.js
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Export analysis board as PGN"
+          git push origin HEAD:main
