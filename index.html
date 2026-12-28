@@ -3695,6 +3695,9 @@ function restoreSavedGame() {
     rebuildGame();
     if (data.extraResult && typeof data.extraResult === 'object') extraResult = data.extraResult;
     historyId = typeof data.historyId === 'string' ? data.historyId : null;
+    // A game that was analyzed before opens with its review ready.
+    const histEntry = historyId ? loadHistory().find(e => e.id === historyId) : null;
+    if (restoreStoredAnalysis(histEntry)) renderAnalysis();
     const base = clockControl.base * 1000;
     clocks = {
         w: data.clocks && typeof data.clocks.w === 'number' ? data.clocks.w : base,
@@ -3724,6 +3727,52 @@ function loadHistory() {
 
 function saveHistory(list) {
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list.slice(0, HISTORY_LIMIT))); } catch (err) {}
+}
+
+// The parts of the analysis that are stored with a history entry.
+function analysisSnapshot() {
+    return {
+        v: 1,
+        depth: analysisDepthUsed,
+        engine: analysisEngine,
+        rows: analysisRows.map(r => ({
+            san: r.san,
+            evalWhite: r.evalWhite,
+            loss: r.loss,
+            label: r.label,
+            bestSan: r.bestSan || '',
+            bestUci: r.bestUci || null
+        })),
+        accuracy: analysisAccuracy ? { w: analysisAccuracy.w, b: analysisAccuracy.b } : null,
+        evalsWhite: Array.isArray(analysisEvalsWhite) ? analysisEvalsWhite.slice() : null
+    };
+}
+
+// Put a stored analysis back on screen, so a game that was analyzed once opens
+// with its review ready. Returns false when the entry has no usable analysis.
+function restoreStoredAnalysis(entry) {
+    const a = entry && entry.analysis;
+    if (!a || a.v !== 1 || !Array.isArray(a.rows) || a.rows.length !== gameMoves.length) return false;
+    analysisRows = a.rows.map(r => ({
+        san: r.san,
+        evalWhite: r.evalWhite,
+        loss: r.loss,
+        label: r.label,
+        bestSan: r.bestSan || '',
+        bestUci: r.bestUci || null
+    }));
+    analysisAccuracy = a.accuracy && typeof a.accuracy === 'object'
+        ? { w: a.accuracy.w, b: a.accuracy.b }
+        : null;
+    analysisEvalsWhite = Array.isArray(a.evalsWhite) ? a.evalsWhite.slice() : null;
+    analysisLines = [];
+    analysisDepthUsed = typeof a.depth === 'number' ? a.depth : SF_ANALYSIS_DEPTH;
+    analysisEngine = typeof a.engine === 'string' ? a.engine : '';
+    analysisFlipped = false;
+    viewState = null;
+    viewPly = -1;
+    analysisLine = [];
+    return true;
 }
 
 // Add the finished game to the history list and render the History card.
@@ -3839,10 +3888,12 @@ function loadHistoryEntry(id) {
     clocks = { w: base, b: base };
     clockLast = 0;
     updateClockDisplay();
-    note = 'Loaded a game from history. Click Analyze game to review it.';
+    const restored = restoreStoredAnalysis(entry);
+    note = restored ? 'Loaded an analyzed game from history.' : 'Loaded a game from history. Click Analyze game to review it.';
     playView = 'lobby';
     reviewView = 'game';
     setTab('review');
+    if (restored) renderAnalysis();
     render();
     updateEvalBar();
     saveGame();
@@ -5221,17 +5272,16 @@ analyzeBtn.addEventListener('click', () => {
         syncReviewCard();
         evalDone = false;
         evalKey = null;
-        // Keep the accuracy for this game in the History list.
-        if (historyId && analysisAccuracy) {
+        // Keep the whole analysis with the history entry, so the game opens
+        // already reviewed next time.
+        if (historyId && analysisRows.length > 0) {
             const list = loadHistory();
             const entry = list.find(e => e.id === historyId);
             if (entry) {
-                const acc = { w: analysisAccuracy.w, b: analysisAccuracy.b };
-                if (!entry.accuracy || entry.accuracy.w !== acc.w || entry.accuracy.b !== acc.b) {
-                    entry.accuracy = acc;
-                    saveHistory(list);
-                    renderHistory();
-                }
+                entry.accuracy = analysisAccuracy ? { w: analysisAccuracy.w, b: analysisAccuracy.b } : null;
+                entry.analysis = analysisSnapshot();
+                saveHistory(list);
+                renderHistory();
             }
         }
         renderAnalysis();
