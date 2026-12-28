@@ -1,0 +1,26 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "587be5ac6a1ecfa82e85f38c517025633f10c358279dc083aadf6667fbd1debd"
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "c5de24459d67850ff692ec470179c46eac4401c0"
+          test "$(git hash-object README.md)" = "3adb1282e8d72cbe7ea655730b5caee73565cc3c"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name "GalaxyBuild"
+          git config user.email "wriddhinandan@gmail.com"
+          git commit -m "Add a Home page and open on it by default"
+          git push
