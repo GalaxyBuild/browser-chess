@@ -5186,13 +5186,17 @@ function renderHistory() {
         card.setAttribute('role', 'button');
         card.tabIndex = 0;
 
-        // Small board with the final position.
+        // Small board with the final position. When the player had Black against
+        // the computer, the board is turned so Black is at the bottom, as in Play.
         const finalState = replayHistoryEntry(e);
+        const flipMini = e.mode === 'pvc' && e.playerColor === 'b';
         const mini = document.createElement('div');
         mini.className = 'mini-board';
         mini.setAttribute('aria-hidden', 'true');
-        for (let r = 0; r < 8; r++) {
-            for (let c = 0; c < 8; c++) {
+        for (let vr = 0; vr < 8; vr++) {
+            for (let vc = 0; vc < 8; vc++) {
+                const r = flipMini ? 7 - vr : vr;
+                const c = flipMini ? 7 - vc : vc;
                 const sq = document.createElement('span');
                 sq.className = 'mini-square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
                 const piece = finalState.board[r][c];
