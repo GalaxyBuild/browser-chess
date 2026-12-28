@@ -6652,46 +6652,159 @@ function countKingAttackers(board, color) {
     return count;
 }
 
-// Check that a position could come from a real game. Returns a short reason
-// when it is not legal, or null when it is legal.
+// True when two enemy pieces give check to `turn` (the side to move) and one
+// last move by the other side can cause both: the moved piece gives one check
+// and moving it opened the line of the other check (a discovered check plus a
+// normal check, including castling or a promotion). `board` is a placement board.
+function doubleCheckFromOneMove(board, turn) {
+    const enemy = turn === 'w' ? 'b' : 'w';
+    const probe = stateFromPlacementBoard(board, turn);
+    const king = findKing(probe.board, turn);
+    if (!king) return false;
+    const checkers = [];
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = probe.board[r][c];
+            if (!p || p.color !== enemy) continue;
+            const test = probe.board.map((row, rr) => row.map((q, cc) => {
+                if (rr === r && cc === c) return q;
+                return q && q.color === enemy ? null : q;
+            }));
+            if (isAttacked(test, king.r, king.c, enemy)) checkers.push({ r, c, type: p.type });
+        }
+    }
+    if (checkers.length !== 2) return false;
+    const enemyKing = findKing(probe.board, enemy);
+    const inside8 = (r, c) => r >= 0 && r < 8 && c >= 0 && c < 8;
+    const empty = (r, c) => inside8(r, c) && !board[r][c];
+    const charOf = (type, color) => color === 'w' ? type.toUpperCase() : type;
+    const previousSafe = prev => {
+        const prevBoard = stateFromPlacementBoard(prev, turn).board;
+        return !isAttacked(prevBoard, king.r, king.c, enemy);
+    };
+    const tryOrigin = (checker, or, oc, promotion) => {
+        if (!empty(or, oc)) return false;
+        const prev = board.map(row => row.slice());
+        prev[checker.r][checker.c] = null;
+        prev[or][oc] = promotion ? charOf('p', enemy) : board[checker.r][checker.c];
+        return previousSafe(prev);
+    };
+    // Castling: the rook moved to its castled square and the king moved from
+    // the e-file, which can open a line for the other check.
+    const tryCastle = checker => {
+        if (checker.type !== 'r' || !enemyKing) return false;
+        const back = enemy === 'w' ? 7 : 0;
+        if (checker.r !== back || enemyKing.r !== back) return false;
+        let kingFromC;
+        let rookFromC;
+        if (enemyKing.c === 6 && checker.c === 5) { kingFromC = 4; rookFromC = 7; }
+        else if (enemyKing.c === 2 && checker.c === 3) { kingFromC = 4; rookFromC = 0; }
+        else return false;
+        if (board[back][kingFromC] || board[back][rookFromC]) return false;
+        const prev = board.map(row => row.slice());
+        prev[back][enemyKing.c] = null;
+        prev[back][checker.c] = null;
+        prev[back][kingFromC] = charOf('k', enemy);
+        prev[back][rookFromC] = charOf('r', enemy);
+        return previousSafe(prev);
+    };
+    for (let i = 0; i < checkers.length; i++) {
+        const moved = checkers[i];
+        const other = checkers[1 - i];
+        if (other.type === 'k') continue;
+        if (tryCastle(moved)) return true;
+        let ok = false;
+        const dirs = [];
+        if (moved.type === 'r' || moved.type === 'q') dirs.push([-1, 0], [1, 0], [0, -1], [0, 1]);
+        if (moved.type === 'b' || moved.type === 'q') dirs.push([-1, -1], [-1, 1], [1, -1], [1, 1]);
+        if (dirs.length) {
+            outer: for (const [dr, dc] of dirs) {
+                let rr = moved.r + dr;
+                let cc = moved.c + dc;
+                while (inside8(rr, cc)) {
+                    if (board[rr][cc]) break; // blocked: no origin beyond
+                    if (tryOrigin(moved, rr, cc, false)) { ok = true; break outer; }
+                    rr += dr;
+                    cc += dc;
+                }
+            }
+        }
+        if (!ok && moved.type === 'n') {
+            for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [2, -1], [2, 1], [1, -2], [1, 2]]) {
+                if (tryOrigin(moved, moved.r + dr, moved.c + dc, false)) { ok = true; break; }
+            }
+        }
+        if (!ok && moved.type === 'k') {
+            for (let dr = -1; dr <= 1 && !ok; dr++) {
+                for (let dc = -1; dc <= 1 && !ok; dc++) {
+                    if (dr === 0 && dc === 0) continue;
+                    if (tryOrigin(moved, moved.r + dr, moved.c + dc, false)) ok = true;
+                }
+            }
+        }
+        if (!ok && moved.type === 'p') {
+            const back = enemy === 'w' ? 1 : -1; // square the pawn came from
+            const or = moved.r + back;
+            // One step forward, or a capture from either side.
+            for (const dc of [0, -1, 1]) {
+                if (tryOrigin(moved, or, moved.c + dc, false)) { ok = true; break; }
+            }
+            // Double step from the pawn's starting rank.
+            if (!ok) {
+                const startRow = enemy === 'w' ? 6 : 1;
+                const fromRow = moved.r + 2 * back;
+                const midRow = moved.r + back;
+                if (fromRow === startRow && inside8(midRow, moved.c) && !board[midRow][moved.c]) {
+                    if (tryOrigin(moved, fromRow, moved.c, false)) ok = true;
+                }
+            }
+        }
+        // A promotion: the moved piece is a queen, rook, bishop or knight on
+        // the last rank and came from a pawn one square back.
+        if (!ok && (moved.type === 'q' || moved.type === 'r' || moved.type === 'b' || moved.type === 'n')) {
+            const back = enemy === 'w' ? 1 : -1;
+            const promoRow = enemy === 'w' ? 0 : 7;
+            if (moved.r === promoRow) {
+                const or = moved.r + back;
+                for (const dc of [-1, 0, 1]) {
+                    if (tryOrigin(moved, or, moved.c + dc, true)) { ok = true; break; }
+                }
+            }
+        }
+        if (ok) return true;
+    }
+    return false;
+}
+
+// Check that a position is legal. Piece counts are not checked: the position
+// only has to obey the rules (one king per side, kings not next to each other,
+// no pawn on the first or last rank, and the side that just moved not in
+// check), not be reachable in a game. Returns a short reason when it is not
+// legal, or null when it is legal.
 function positionLegalityError(board, turn) {
-    const counts = { w: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 } };
-    const bishopSquare = { w: { light: 0, dark: 0 }, b: { light: 0, dark: 0 } };
     let whiteKing = null;
     let blackKing = null;
+    let whiteKings = 0;
+    let blackKings = 0;
     for (let r = 0; r < 8; r++) {
         for (let c = 0; c < 8; c++) {
             const ch = board[r][c];
             if (!ch) continue;
             const type = ch.toLowerCase();
             const color = ch === ch.toUpperCase() ? 'w' : 'b';
-            counts[color][type]++;
             if (type === 'p' && (r === 0 || r === 7)) return 'A pawn is on the first or last rank.';
             if (type === 'k') {
-                if (color === 'w') whiteKing = { r, c };
-                else blackKing = { r, c };
-            }
-            if (type === 'b') {
-                bishopSquare[color][(r + c) % 2 === 0 ? 'light' : 'dark']++;
+                if (color === 'w') { whiteKings++; whiteKing = { r, c }; }
+                else { blackKings++; blackKing = { r, c }; }
             }
         }
     }
     if (!whiteKing) return 'White has no king.';
     if (!blackKing) return 'Black has no king.';
+    if (whiteKings > 1) return 'White has ' + whiteKings + ' kings.';
+    if (blackKings > 1) return 'Black has ' + blackKings + ' kings.';
     if (Math.abs(whiteKing.r - blackKing.r) <= 1 && Math.abs(whiteKing.c - blackKing.c) <= 1) {
         return 'The two kings are next to each other.';
-    }
-    for (const color of ['w', 'b']) {
-        const side = color === 'w' ? 'White' : 'Black';
-        const cnt = counts[color];
-        if (cnt.k !== 1) return side + ' has ' + cnt.k + ' kings.';
-        if (cnt.p > 8) return side + ' has more than 8 pawns.';
-        const total = cnt.p + cnt.n + cnt.b + cnt.r + cnt.q + cnt.k;
-        if (total > 16) return side + ' has more than 16 pieces.';
-        // Every extra queen, rook, knight or bishop must come from a promoted pawn.
-        const extra = Math.max(0, cnt.q - 1) + Math.max(0, cnt.r - 2) + Math.max(0, cnt.n - 2)
-            + Math.max(0, bishopSquare[color].light - 1) + Math.max(0, bishopSquare[color].dark - 1);
-        if (extra > 8 - cnt.p) return side + ' has more promoted pieces than missing pawns.';
     }
     const probe = stateFromPlacementBoard(board, turn === 'b' ? 'b' : 'w');
     const whiteCheck = isKingInCheck(probe.board, 'w');
@@ -6699,7 +6812,11 @@ function positionLegalityError(board, turn) {
     if (whiteCheck && blackCheck) return 'Both kings are in check.';
     const other = probe.turn === 'w' ? 'b' : 'w';
     if (isKingInCheck(probe.board, other)) return 'The side that just moved is in check.';
-    if (countKingAttackers(probe.board, probe.turn) > 2) return 'More than two pieces give check.';
+    const attackers = countKingAttackers(probe.board, probe.turn);
+    if (attackers > 2) return 'More than two pieces give check.';
+    if (attackers === 2 && !doubleCheckFromOneMove(board, probe.turn)) {
+        return 'Two pieces give check, but no last move can cause both.';
+    }
     return null;
 }
 
