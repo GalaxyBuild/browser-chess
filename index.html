@@ -2754,6 +2754,13 @@ body.piece-dragging * {
                         <p>Play moves freely for both sides from the starting position with the engine evaluation.</p>
                         <button id="analysisBoardBtn" class="tool-btn" type="button">Open analysis board</button>
                     </div>
+                    <div class="panel-card hub-card" id="dgtCard">
+                        <span class="hub-icon" aria-hidden="true">♜</span>
+                        <h3>DGT Board</h3>
+                        <p>Connect a DGT electronic board by USB, or a Bluetooth board paired as a serial port, to show its live position on the board.</p>
+                        <button id="dgtConnectBtn" class="tool-btn" type="button">Connect DGT board</button>
+                        <p id="dgtNote" class="empty-text" hidden></p>
+                    </div>
                 </div>
             </div>
 
@@ -2879,7 +2886,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. On the Review tab, Connect DGT board links a DGT board by USB, or a Bluetooth board paired as a serial port, to show its live position on the analysis board. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -2889,6 +2896,7 @@ body.piece-dragging * {
 
     <script src="book.js"></script>
     <script src="chess.js"></script>
+    <script src="dgt.js"></script>
     <script>
 // Browser UI for the chess game. Uses the rules and engine in chess.js.
 
@@ -3462,6 +3470,8 @@ const screenshotCard = document.getElementById('screenshotCard');
 const screenshotBtn = document.getElementById('screenshotBtn');
 const screenshotInput = document.getElementById('screenshotInput');
 const screenshotNote = document.getElementById('screenshotNote');
+const dgtConnectBtn = document.getElementById('dgtConnectBtn');
+const dgtNoteEl = document.getElementById('dgtNote');
 const reviewClearSquaresBtn = document.getElementById('reviewClearSquaresBtn');
 const reviewClearArrowsBtn = document.getElementById('reviewClearArrowsBtn');
 const freeClearSquaresBtn = document.getElementById('freeClearSquaresBtn');
@@ -3586,6 +3596,7 @@ function setTab(name, opts) {
         if (activeTab === 'review') {
             // Leaving Review: go back to the last position of the game, and
             // close the board editor or the free analysis board.
+            if (dgtConnected) disconnectDgtBoard();
             if (viewState) {
                 viewState = null;
                 viewPly = -1;
@@ -6282,6 +6293,7 @@ playReviewBtnEl.addEventListener('click', openGameReview);
 // running analysis stops and is not saved.
 function backToReviewHub(force) {
     if (analyzing && !force) return;
+    if (dgtConnected) disconnectDgtBoard();
     const stopped = analyzing && force;
     if (stopped) {
         analysisToken++;
@@ -6494,6 +6506,7 @@ editorCancelBtn.addEventListener('click', backToReviewHub);
 
 // Start the free analysis board from a position. No game is loaded.
 function startFreeAnalysis(baseState, opts) {
+    if (dgtConnected && !(opts && (opts.dgt || opts.keepDgt))) disconnectDgtBoard();
     editorMode = false;
     freeAnalysis = true;
     freeFromImage = !!(opts && opts.fromImage);
@@ -6575,7 +6588,8 @@ freeTurnBtn.addEventListener('click', () => {
     freeBase.history = [];
     freeBase.keys = [];
     const flipped = analysisFlipped;
-    startFreeAnalysis(freeBase, { fromImage: true, flipped });
+    startFreeAnalysis(freeBase, { fromImage: true, flipped, keepDgt: dgtConnected });
+    if (dgtConnected) dgtLastNode = freeRoot;
     note = 'Side to move set to ' + (nextTurn === 'w' ? 'White' : 'Black') + '.';
     render();
 });
@@ -7124,6 +7138,237 @@ screenshotCard.addEventListener('drop', (e) => {
     if (file) importPositionImage(file);
     else setScreenshotNote('Drop an image file to read a position.');
 });
+
+// ---- DGT electronic board (Web Serial) ----
+// Works with DGT boards that show up as a serial port: USB boards, and
+// Bluetooth boards paired as a serial port in the operating system. The board
+// uses 9600 baud, 8 data bits, 1 stop bit, no parity. The reply to a board dump
+// has all 64 squares; after that each changed square arrives as a field update.
+const { Decoder: DgtDecoder, Position: DgtPosition } = DgtProtocol;
+const DGT_SETTLE_MS = 450;
+let dgtPort = null;
+let dgtReader = null;
+let dgtConnected = false;
+let dgtConnecting = false;
+let dgtDecoder = null;
+let dgtPosition = null;
+let dgtSettleTimer = null;
+let dgtLastNode = null;
+
+function dgtSupported() {
+    return typeof navigator !== 'undefined' && !!navigator.serial && window.isSecureContext !== false;
+}
+
+function setDgtNote(text) {
+    if (!dgtNoteEl) return;
+    dgtNoteEl.textContent = text || '';
+    dgtNoteEl.hidden = !text;
+}
+
+function updateDgtUi() {
+    if (!dgtConnectBtn) return;
+    if (!dgtSupported()) {
+        dgtConnectBtn.disabled = true;
+        dgtConnectBtn.textContent = 'Not supported';
+        setDgtNote('This browser cannot connect to a DGT board. Use Chrome or Edge on a computer over HTTPS.');
+        return;
+    }
+    dgtConnectBtn.disabled = dgtConnecting;
+    dgtConnectBtn.textContent = dgtConnecting ? 'Connecting...' : (dgtConnected ? 'Disconnect DGT board' : 'Connect DGT board');
+}
+
+// Convert an object board (state.board) to the 8x8 character board.
+function dgtCharsFromBoard(objBoard) {
+    const rows = [];
+    for (let r = 0; r < 8; r++) {
+        const row = [];
+        for (let c = 0; c < 8; c++) {
+            const p = objBoard[r][c];
+            row.push(p ? (p.color === 'w' ? p.type.toUpperCase() : p.type) : null);
+        }
+        rows.push(row);
+    }
+    return rows;
+}
+
+function dgtBoardsEqual(a, b) {
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            if ((a[r][c] || null) !== (b[r][c] || null)) return false;
+        }
+    }
+    return true;
+}
+
+function dgtBoardDiffCount(a, b) {
+    let n = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            if ((a[r][c] || null) !== (b[r][c] || null)) n++;
+        }
+    }
+    return n;
+}
+
+function dgtInferTurn(board) {
+    const probe = stateFromPlacementBoard(board, 'w');
+    const wc = isKingInCheck(probe.board, 'w');
+    const bc = isKingInCheck(probe.board, 'b');
+    if (wc && !bc) return 'w';
+    if (bc && !wc) return 'b';
+    return 'w';
+}
+
+// Show a new position from the DGT board on the analysis board.
+function dgtOpenBoard(board) {
+    const turn = dgtInferTurn(board);
+    const legality = positionLegalityError(board, turn);
+    if (legality) {
+        setDgtNote('DGT board position is not legal: ' + legality);
+        return;
+    }
+    const probe = stateFromPlacementBoard(board, turn);
+    startFreeAnalysis(probe, { fromImage: true, dgt: true });
+    dgtLastNode = freeRoot;
+    note = 'Live from DGT board. ' + (turn === 'w' ? 'White' : 'Black') + ' to move.';
+    setDgtNote('Live from DGT board. ' + (turn === 'w' ? 'White' : 'Black') + ' to move (use the Side to move button if this is wrong).');
+    render();
+}
+
+// Compare the settled board with the position shown now. A legal move is
+// played on the analysis board (so the moves and variations are kept). Any
+// other legal position starts a new board from that position.
+function applyDgtBoard() {
+    if (!dgtConnected || !dgtPosition) return;
+    const board = dgtPosition.board();
+    if (!freeAnalysis || reviewView !== 'free' || !freeBase || !freeRoot) {
+        dgtOpenBoard(board);
+        return;
+    }
+    const baseNode = dgtLastNode || freeRoot;
+    const currentState = freeStateFor(baseNode);
+    const current = dgtCharsFromBoard(currentState.board);
+    if (dgtBoardsEqual(current, board)) return;
+    // A single changed square is a piece lifted or put down while a move is in
+    // progress; wait for the move to finish.
+    if (dgtBoardDiffCount(current, board) === 1) return;
+    let match = null;
+    for (const mv of legalMoves(currentState)) {
+        const next = childState(currentState, applyMove(currentState, mv));
+        if (dgtBoardsEqual(dgtCharsFromBoard(next.board), board)) { match = mv; break; }
+    }
+    if (match) {
+        goToFreeNode(baseNode);
+        playAnalysisMove(match);
+        dgtLastNode = freeCurrent;
+        setDgtNote('Live from DGT board. ' + (viewState.turn === 'w' ? 'White' : 'Black') + ' to move (use the Side to move button if this is wrong).');
+        return;
+    }
+    dgtOpenBoard(board);
+}
+
+function scheduleDgtSettle() {
+    if (dgtSettleTimer) clearTimeout(dgtSettleTimer);
+    dgtSettleTimer = setTimeout(() => {
+        dgtSettleTimer = null;
+        applyDgtBoard();
+    }, DGT_SETTLE_MS);
+}
+
+function dgtHandleMessage(msg) {
+    if (!msg || !dgtPosition) return;
+    if (dgtPosition.apply(msg)) scheduleDgtSettle();
+}
+
+function dgtFeedBytes(bytes) {
+    if (!dgtDecoder) return;
+    for (const msg of dgtDecoder.feed(bytes)) dgtHandleMessage(msg);
+}
+
+async function connectDgtBoard() {
+    if (!dgtSupported() || dgtConnecting) return;
+    dgtConnecting = true;
+    updateDgtUi();
+    let port = null;
+    let writer = null;
+    try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 9600, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' });
+        writer = port.writable.getWriter();
+        await writer.write(Uint8Array.from([0x40])); // reset: leave any old mode
+        await writer.write(Uint8Array.from([0x44])); // send changed squares (update board mode)
+        await writer.write(Uint8Array.from([0x42])); // send the full board now
+    } catch (err) {
+        if (writer) { try { writer.releaseLock(); } catch (e) {} writer = null; }
+        if (port) { try { await port.close(); } catch (e) {} }
+        dgtConnecting = false;
+        if (!err || (err.name !== 'NotFoundError' && err.name !== 'AbortError')) {
+            setDgtNote('Could not open the DGT board: ' + (err && err.message ? err.message : 'unknown error'));
+        }
+        updateDgtUi();
+        return;
+    }
+    if (writer) { try { writer.releaseLock(); } catch (e) {} }
+    dgtPort = port;
+    dgtConnected = true;
+    dgtConnecting = false;
+    dgtDecoder = new DgtDecoder();
+    dgtPosition = new DgtPosition();
+    dgtLastNode = null;
+    if (dgtSettleTimer) { clearTimeout(dgtSettleTimer); dgtSettleTimer = null; }
+    setDgtNote('DGT board connected. Waiting for the board position...');
+    updateDgtUi();
+    dgtReadLoop(port);
+}
+
+async function dgtReadLoop(port) {
+    try {
+        while (dgtConnected && port.readable) {
+            const reader = port.readable.getReader();
+            dgtReader = reader;
+            try {
+                while (dgtConnected) {
+                    const res = await reader.read();
+                    if (res.done) break;
+                    if (res.value && res.value.length) dgtFeedBytes(res.value);
+                }
+            } finally {
+                try { reader.releaseLock(); } catch (e) {}
+                if (dgtReader === reader) dgtReader = null;
+            }
+            if (!dgtConnected) break;
+        }
+    } catch (err) {
+        if (dgtConnected) setDgtNote('DGT board connection lost: ' + (err && err.message ? err.message : 'unknown error'));
+    } finally {
+        dgtConnected = false;
+        if (dgtSettleTimer) { clearTimeout(dgtSettleTimer); dgtSettleTimer = null; }
+        try { await port.close(); } catch (e) {}
+        if (dgtPort === port) dgtPort = null;
+        updateDgtUi();
+    }
+}
+
+async function disconnectDgtBoard() {
+    if (!dgtConnected && !dgtPort) { updateDgtUi(); return; }
+    dgtConnected = false;
+    if (dgtSettleTimer) { clearTimeout(dgtSettleTimer); dgtSettleTimer = null; }
+    const reader = dgtReader;
+    if (reader) { try { await reader.cancel(); } catch (e) {} }
+    if (dgtPort && !dgtReader) {
+        const port = dgtPort;
+        dgtPort = null;
+        try { await port.close(); } catch (e) {}
+    }
+    setDgtNote('DGT board disconnected.');
+    updateDgtUi();
+}
+
+dgtConnectBtn.addEventListener('click', () => {
+    if (dgtConnected) disconnectDgtBoard();
+    else connectDgtBoard();
+});
+updateDgtUi();
 
 // Paste a screenshot anywhere in the app to read it and open it on the analysis board.
 document.addEventListener('paste', (e) => {

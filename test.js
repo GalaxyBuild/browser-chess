@@ -12,6 +12,7 @@ const {
     MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
     quietMoveStats, pickHumanMove
 } = require('./chess.js');
+const { Decoder: DgtDecoder, Position: DgtPosition, encodeMessage, CHAR_CODES } = require('./dgt.js');
 
 function move(state, fr, fc, tr, tc, promo) {
     const ok = makeMove(state, { from: { r: fr, c: fc }, to: { r: tr, c: tc }, promotion: promo });
@@ -1334,6 +1335,47 @@ const customFen = '4k3/8/8/8/8/8/8/4K3 b - - 0 1';
 const customPgn = toTreePGN({ children: [{ san: 'Kf8', ply: 1, children: [] }] }, customFen, { date: '2026.12.28' });
 assert.ok(customPgn.includes('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K3 b - - 0 1"]'), 'custom start gets SetUp and FEN headers');
 assert.ok(customPgn.includes('\n\n1... Kf8 *\n'), 'a custom start with Black to move starts with an ellipsis');
+// DGT board protocol: decode messages, board dump, field updates and resync.
+const dgtStart = createInitialState();
+const dgtData = [];
+for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+        const p = dgtStart.board[r][c];
+        dgtData.push(p ? CHAR_CODES[p.color === 'w' ? p.type.toUpperCase() : p.type] : 0);
+    }
+}
+const dumpMsg = encodeMessage(0x86, dgtData);
+const dgtDec = new DgtDecoder();
+assert.strictEqual(dumpMsg.length, 67, 'DGT board dump message is 67 bytes');
+const decoded = dgtDec.feed(Uint8Array.from([0x00, 0x11, ...dumpMsg.slice(0, 20)]));
+assert.strictEqual(decoded.length, 0, 'a split message waits for the rest');
+const decoded2 = dgtDec.feed(dumpMsg.slice(20));
+assert.strictEqual(decoded2.length, 1, 'a split board dump decodes when the rest arrives');
+assert.strictEqual(decoded2[0].id, 0x86);
+assert.strictEqual(decoded2[0].data.length, 64);
+const dgtPos = new DgtPosition();
+assert.strictEqual(dgtPos.apply(decoded2[0]), true);
+let dgtBoard = dgtPos.board();
+assert.strictEqual(dgtBoard[0][0], 'r', 'field 0 is a8');
+assert.strictEqual(dgtBoard[7][4], 'K', 'field 60 is e1');
+assert.strictEqual(dgtBoard[6][4], 'P', 'white pawn on e2');
+assert.strictEqual(dgtBoard[4][4], null, 'e4 starts empty');
+// 1. e4 from the board: e2 (field 52) empty, e4 (field 36) white pawn.
+const upd = new DgtDecoder();
+const msgs = upd.feed(Uint8Array.from([...encodeMessage(0x8e, [52, 0]), ...encodeMessage(0x8e, [36, 1])]));
+assert.strictEqual(msgs.length, 2, 'two field updates decode');
+for (const m of msgs) dgtPos.apply(m);
+// Resync: a truncated message before a good board dump must not stop the dump.
+const resync = new DgtDecoder();
+const bad = resync.feed(Uint8Array.from([0x86, 0x00, 0x43, 0x01, 0x02]));
+assert.strictEqual(bad.length, 0, 'a truncated message is not returned');
+const good = resync.feed(dumpMsg);
+assert.strictEqual(good.length, 1, 'the decoder resyncs on the next message header');
+assert.strictEqual(good[0].id, 0x86);
+dgtPos.apply(good[0]);
+dgtBoard = dgtPos.board();
+assert.strictEqual(dgtBoard[6][4], 'P', 'board dump restores e2');
+assert.strictEqual(dgtBoard[4][4], null, 'board dump clears e4');
 for (const level of LEVELS) {
     assert.ok(level.engine && typeof level.engine.skill === 'number', 'level ' + level.rating + ' has Stockfish settings');
     assert.ok(level.engine.skill >= 0 && level.engine.skill <= 20, 'Skill Level is in range');
