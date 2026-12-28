@@ -1638,6 +1638,25 @@ function analyzeGame(moves, depth) {
     return rows;
 }
 
+// Wrap PGN move tokens at 80 columns. Parentheses stay close to the moves
+// inside them: "(1. d4)", not "( 1. d4 )".
+function wrapPGNText(tokens) {
+    const lines = [];
+    let line = '';
+    for (const token of tokens) {
+        const attach = token === ')' || (line && line.endsWith('('));
+        const glue = !line || attach ? '' : ' ';
+        if (line && !attach && line.length + glue.length + token.length > 80) {
+            lines.push(line);
+            line = token;
+        } else {
+            line = line ? line + glue + token : token;
+        }
+    }
+    if (line) lines.push(line);
+    return lines.join('\n');
+}
+
 // Build PGN text for the game. `state.history` holds the SAN moves.
 // meta: { white, black, date, result } (result is '1-0', '0-1', '1/2-1/2' or '*').
 function toPGN(state, meta) {
@@ -1669,19 +1688,71 @@ function toPGN(state, meta) {
         if (i + 1 < moves.length) tokens.push(moves[i + 1]);
     }
     tokens.push(result);
-    // Wrap the move text at 80 columns.
-    const lines = [];
-    let line = '';
-    for (const token of tokens) {
-        if (line && line.length + 1 + token.length > 80) {
-            lines.push(line);
-            line = token;
-        } else {
-            line = line ? line + ' ' + token : token;
-        }
+    return headers.join('\n') + '\n\n' + wrapPGNText(tokens) + '\n';
+}
+
+// Build PGN text for the move tree of the analysis board. `root` is the tree
+// node { children: [...] }; each move node has `san` and `ply` (1 for the first
+// move), and `children`. The first child of a position is the main line; the
+// other children are side variations, written in parentheses after the main
+// move. `startFen` is the FEN of the root position: when it is not the normal
+// start position, the PGN gets SetUp and FEN headers.
+function toTreePGN(root, startFen, meta) {
+    meta = meta || {};
+    const result = meta.result || '*';
+    const white = meta.white || 'White';
+    const black = meta.black || 'Black';
+    let date = meta.date;
+    if (!date) {
+        const now = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        date = `${now.getFullYear()}.${pad(now.getMonth() + 1)}.${pad(now.getDate())}`;
     }
-    if (line) lines.push(line);
-    return headers.join('\n') + '\n\n' + lines.join('\n') + '\n';
+    const fen = String(startFen || '').trim();
+    const parts = fen.split(/\s+/);
+    const startTurn = parts[1] === 'b' ? 'b' : 'w';
+    const fullmove = Math.max(1, parseInt(parts[5], 10) || 1);
+    const normalStart = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -';
+    const isNormal = parts.slice(0, 4).join(' ') === normalStart;
+    const headers = [
+        '[Event "Browser Chess"]',
+        '[Site "Browser Chess"]',
+        `[Date "${date}"]`,
+        '[Round "-"]',
+        `[White "${white}"]`,
+        `[Black "${black}"]`,
+        `[Result "${result}"]`
+    ];
+    if (fen && !isNormal) {
+        headers.push('[SetUp "1"]');
+        headers.push(`[FEN "${fen}"]`);
+    }
+    const tokens = [];
+    const appendMove = (node, lineStart) => {
+        const whiteMoves = startTurn === 'b' ? node.ply % 2 === 0 : node.ply % 2 === 1;
+        const number = fullmove + Math.ceil(node.ply / 2) - 1;
+        if (whiteMoves) tokens.push(number + '.');
+        else if (lineStart) tokens.push(number + '...');
+        tokens.push(node.san);
+    };
+    function writePosition(parent, firstOfLine) {
+        if (!parent || !parent.children || parent.children.length === 0) return;
+        const main = parent.children[0];
+        appendMove(main, firstOfLine);
+        for (let i = 1; i < parent.children.length; i++) {
+            tokens.push('(');
+            writeVariation(parent.children[i]);
+            tokens.push(')');
+        }
+        writePosition(main, false);
+    }
+    function writeVariation(node) {
+        appendMove(node, true);
+        writePosition(node, false);
+    }
+    writePosition(root, true);
+    tokens.push(result);
+    return headers.join('\n') + '\n\n' + wrapPGNText(tokens) + '\n';
 }
 
 // Read the moves from PGN text, for example an exported game or a game from
@@ -1814,7 +1885,7 @@ if (typeof module !== 'undefined' && module.exports) {
         temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
-        OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN,
+        OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN, toTreePGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
         DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
         quietMoveStats, humanMoveTemperature, pickHumanMove

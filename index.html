@@ -863,6 +863,23 @@ body.piece-dragging * {
     text-overflow: ellipsis;
 }
 
+.free-moves-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.free-moves-head h2 {
+    margin: 0;
+}
+
+.free-moves-head .tool-btn {
+    padding: 5px 10px;
+    font-size: 0.78rem;
+}
+
 .free-moves-help {
     margin-bottom: 8px;
 }
@@ -2583,7 +2600,10 @@ body.piece-dragging * {
                     </div>
 
                     <div class="panel-card review-only" id="freeMovesCard" hidden>
-                        <h2>Moves</h2>
+                        <div class="free-moves-head">
+                            <h2>Moves</h2>
+                            <button id="freeExportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
+                        </div>
                         <p class="empty-text free-moves-help">Click a move to show that position. A new move from an older position makes a side variation.</p>
                         <div id="freeMoveList" class="free-move-list"></div>
                     </div>
@@ -2859,7 +2879,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -3425,6 +3445,7 @@ const analysisBoardBackBtn = document.getElementById('analysisBoardBackBtn');
 const analysisBoardCardEl = document.getElementById('analysisBoardCard');
 const freeMovesCardEl = document.getElementById('freeMovesCard');
 const freeMoveListEl = document.getElementById('freeMoveList');
+const freeExportBtn = document.getElementById('freeExportBtn');
 const editorPaletteEl = document.getElementById('editorPalette');
 const editorPaletteCardEl = document.getElementById('editorPaletteCard');
 const editorNoteEl = document.getElementById('editorNote');
@@ -5634,6 +5655,23 @@ function exportPGN() {
 }
 
 exportBtn.addEventListener('click', exportPGN);
+
+// Download the analysis board move tree as a PGN file, with side variations.
+function exportAnalysisPGN() {
+    if (!freeAnalysis || !freeRoot || !freeBase || freeRoot.children.length === 0) return;
+    const pgn = toTreePGN(freeRoot, toFEN(freeBase), { result: '*' });
+    const blob = new Blob([pgn], { type: 'application/x-chess-pgn' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'browser-chess-analysis.pgn';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+freeExportBtn.addEventListener('click', exportAnalysisPGN);
 
 // ---- Saved game, history and PGN import ----
 
@@ -8386,6 +8424,7 @@ function goToFreeNode(node) {
 // side variation in parentheses right after the move it branches from.
 function renderFreeTree() {
     if (!freeMoveListEl) return;
+    if (freeExportBtn) freeExportBtn.disabled = !(freeRoot && freeRoot.children && freeRoot.children.length > 0);
     freeMoveListEl.innerHTML = '';
     const emptyBox = () => {
         const empty = document.createElement('p');

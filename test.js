@@ -5,7 +5,7 @@ const assert = require('assert');
 const {
     createInitialState, legalMoves, makeMove, getStatus, isKingInCheck, findKing,
     LEVELS, pickComputerMove, searchBestMove, evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores,
-    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN, parsePGN,
+    analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN, parsePGN, toTreePGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
     temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
@@ -1319,6 +1319,21 @@ assert.deepStrictEqual(parsedPgn.moves, ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 
 assert.strictEqual(parsedPgn.result, '1/2-1/2', 'the result token is read');
 assert.strictEqual(parsedPgn.headers.White, 'P', 'headers are read');
 assert.deepStrictEqual(parsePGN('').moves, [], 'empty text gives no moves');
+// Analysis board PGN: main line with side variations, and FEN headers for a custom start.
+const startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const e5 = { san: 'e5', ply: 2, children: [{ san: 'Nf3', ply: 3, children: [] }] };
+const c5 = { san: 'c5', ply: 2, children: [] };
+const e4 = { san: 'e4', ply: 1, children: [e5, c5] };
+const d4 = { san: 'd4', ply: 1, children: [] };
+const treeRoot = { children: [e4, d4] };
+let treePgn = toTreePGN(treeRoot, startFen, { date: '2026.12.28' });
+assert.ok(treePgn.includes('\n\n1. e4 (1. d4) e5 (1... c5) 2. Nf3 *\n'), 'tree PGN keeps side variations in parentheses');
+assert.ok(!treePgn.includes('[FEN '), 'normal start position has no FEN header');
+assert.deepStrictEqual(parsePGN(treePgn).moves, ['e4', 'e5', 'Nf3'], 'the main line is read back');
+const customFen = '4k3/8/8/8/8/8/8/4K3 b - - 0 1';
+const customPgn = toTreePGN({ children: [{ san: 'Kf8', ply: 1, children: [] }] }, customFen, { date: '2026.12.28' });
+assert.ok(customPgn.includes('[SetUp "1"]\n[FEN "4k3/8/8/8/8/8/8/4K3 b - - 0 1"]'), 'custom start gets SetUp and FEN headers');
+assert.ok(customPgn.includes('\n\n1... Kf8 *\n'), 'a custom start with Black to move starts with an ellipsis');
 for (const level of LEVELS) {
     assert.ok(level.engine && typeof level.engine.skill === 'number', 'level ' + level.rating + ' has Stockfish settings');
     assert.ok(level.engine.skill >= 0 && level.engine.skill <= 20, 'Skill Level is in range');
