@@ -507,7 +507,7 @@ assert.strictEqual(review[2].label, 'Blunder', 'g4 allows mate in one and should
 assert.ok(review[2].loss >= 300, 'g4 should lose a lot of score');
 assert.strictEqual(review[3].label, 'Best', 'Qh4# should be the best move');
 assert.ok(review[3].evalWhite < -90000, 'White is mated after Qh4#');
-assert.ok(review.every(r => ['Book', 'Brilliant', 'Best', 'Excellent', 'Good', 'Tricky', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'].includes(r.label)));
+assert.ok(review.every(r => ['Book', 'Brilliant', 'Great', 'Best', 'Excellent', 'Good', 'Tricky', 'Inaccuracy', 'Mistake', 'Miss', 'Blunder'].includes(r.label)));
 
 // ---- Draw rules, opening book and analysis label tests ----
 
@@ -730,6 +730,15 @@ assert.strictEqual(moveLabel(0, true, false, { before: 800, after: 800, sacrific
 assert.strictEqual(moveLabel(30, false, false, { before: 60, after: 30, sacrifice: true }), 'Good', 'a sacrifice that is not best or brilliant');
 assert.strictEqual(moveLabel(150, false, false, { before: 100, after: -50, sacrifice: true }), 'Mistake', 'a bad sacrifice is still a Mistake');
 // Tricky: a sacrifice where taking the offered piece is bad for the other side.
+// Great: the best move is the only move that keeps the result.
+assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 500, secondBest: 50 }), 'Great', 'only move that keeps a win is Great');
+assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500, secondBest: 200 }), 'Best', 'a win with another winning move is only Best');
+assert.strictEqual(moveLabel(0, true, false, { before: 0, after: 0, secondBest: -400 }), 'Great', 'only move that avoids a loss is Great');
+assert.strictEqual(moveLabel(0, true, false, { before: -400, after: -400, secondBest: -500 }), 'Best', 'a lost game with no save is only Best');
+assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500 }), 'Best', 'Best without a second score');
+assert.strictEqual(moveLabel(0, true, true, { before: 100, after: 500, secondBest: 50 }), 'Book', 'Book comes before Great');
+assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 100, sacrifice: true, secondBest: -400 }), 'Brilliant', 'Brilliant comes before Great');
+assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500, sacrifice: true, secondBest: 50 }), 'Great', 'a winning only-move sacrifice is Great');
 assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 500 }), 'Tricky');
 assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 200 }), 'Good', 'not Tricky when the capture is not bad');
 assert.strictEqual(moveLabel(10, false, false, { before: 100, after: 90, sacrifice: true, trapEval: 600 }), 'Brilliant', 'Brilliant comes before Tricky');

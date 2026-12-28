@@ -1448,6 +1448,11 @@ function trapCandidates(state, move, limit) {
 // Brilliant: a sacrifice (of the moved piece or of any other piece) with loss up
 // to 20 that keeps at least an equal game (after at least -20), when the mover
 // was not already clearly winning (under +300).
+// Great: the best move, with loss up to 20, when it is the only move that keeps
+// the result: either the only move that keeps a win (after at least +300 while
+// the best other move gives under +100), or the only move that avoids a clear
+// loss (after at least -20 while the best other move gives under -300).
+// `extra.secondBest` is the mover's evaluation after the best other legal move.
 // Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
 // game, that sets a trap: a capture for the other side that looks good (it wins
 // material by the static count) is bad for them by at least 300. It does not
@@ -1474,6 +1479,11 @@ function moveLabel(loss, wasBest, inBook, extra) {
         if (!hadMate && before >= LABEL_WIN && after < LABEL_WIN_GONE && loss >= LABEL_INACCURACY) return 'Miss';
     }
     if (extra.sacrifice && loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
+    if (wasBest && !inBook && loss <= LABEL_EXCELLENT && typeof extra.secondBest === 'number') {
+        const onlyWin = after >= LABEL_WIN && extra.secondBest < LABEL_WIN_GONE;
+        const onlySave = after >= -LABEL_EXCELLENT && extra.secondBest < -LABEL_WIN;
+        if (onlyWin || onlySave) return 'Great';
+    }
     if (!wasBest && loss <= LABEL_GOOD && after >= -LABEL_GOOD &&
         typeof extra.trapEval === 'number' && extra.trapEval >= after + LABEL_TRAP_GAIN) return 'Tricky';
     if (wasBest) return 'Best';
