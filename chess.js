@@ -1187,9 +1187,12 @@ function pieceCannotBeSaved(state, r, c) {
 // count. This covers any of the mover's pieces, not only the moved piece (a
 // knight left for a pawn, a piece that became undefended, and so on). A moved
 // piece that just won material is not a sacrifice offer, so its recapture is
-// left out. A capture also has to cost the mover material: if the mover is
-// still ahead of its material before the move (for example, a pawn promotes by
-// taking a rook, and the new queen is then taken), it is not a sacrifice offer.
+// left out. A capture also has to cost the mover at least a pawn: if the mover
+// is still ahead of its material before the move (for example, a pawn promotes
+// by taking a rook, and the new queen is then taken), it is not a sacrifice
+// offer. An equal trade is not a sacrifice offer either (for example, a bishop
+// takes a knight and a pawn takes the bishop back: 330 for 320 is only 10
+// centipawns).
 // With `lowerOnly`, only captures by a piece of lower value than the victim
 // count (a pawn takes a knight, a king takes a piece, and so on): that is what
 // makes an offer a sacrifice. A piece that cannot be saved anyway (see
@@ -1220,7 +1223,10 @@ function captureReplies(state, move, lowerOnly) {
             if (pieceCannotBeSaved(state, fromR, fromC)) continue;
         }
         const replyState = childState(after, applyMove(after, reply));
-        if (materialBalance(replyState, state.turn) >= balanceBefore) continue;
+        // The reply must cost the mover at least a pawn. A bishop that takes a
+        // knight and is taken back by a pawn loses only 10 centipawns: that is
+        // an equal trade, not a sacrifice.
+        if (balanceBefore - materialBalance(replyState, state.turn) < PIECE_VALUES.p) continue;
         replies.push({ move: reply, gain, after, state: replyState });
     }
     replies.sort((x, y) => y.gain - x.gain);

@@ -5039,7 +5039,7 @@ function saveHistory(list) {
 // The parts of the analysis that are stored with a history entry.
 function analysisSnapshot() {
     return {
-        v: 2,
+        v: 3,
         depth: analysisDepthUsed,
         engine: analysisEngine,
         rows: analysisRows.map(r => ({
@@ -5059,7 +5059,7 @@ function analysisSnapshot() {
 // with its review ready. Returns false when the entry has no usable analysis.
 function restoreStoredAnalysis(entry) {
     const a = entry && entry.analysis;
-    if (!a || a.v !== 2 || !Array.isArray(a.rows) || a.rows.length !== gameMoves.length) return false;
+    if (!a || a.v !== 3 || !Array.isArray(a.rows) || a.rows.length !== gameMoves.length) return false;
     analysisRows = a.rows.map(r => ({
         san: r.san,
         evalWhite: r.evalWhite,
@@ -6650,10 +6650,10 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
         if (onProgress) onProgress(i + 1, total + 1, 0);
     }
     // Trap check: for a move that can be Brilliant or Tricky, find its tempting
-    // replies for the other side (captures that look good, or checks that look
-    // safe) and evaluate the position after each one. If a tempting reply is bad
-    // for the other side, the move is Tricky. The offered piece does not have to
-    // be the moved piece, and a Tricky move does not need a sacrifice.
+    // replies for the other side (captures that look good) and evaluate the
+    // position after each one. If a tempting reply is bad for the other side, the
+    // move is Tricky. The offered piece does not have to be the moved piece, and
+    // a Tricky move does not need a sacrifice.
     const trapEvals = new Array(total).fill(null);
     const sacrifices = new Array(total).fill(false);
     const bookSans = [];

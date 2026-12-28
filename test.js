@@ -840,6 +840,41 @@ s.board[4][2] = { type: 'p', color: 'w' }; // pawn c4 defends d5
 const ra2 = { from: { r: 6, c: 4 }, to: { r: 6, c: 0 } };
 assert.ok(temptingReplies(s, ra2).some(o => o.gain === 10), 'the freed knight can take the bishop for 10');
 assert.strictEqual(sacrificeOffer(s, ra2), false, 'a 10-centipawn gain is not a sacrifice offer');
+// A bishop that takes a knight and is taken back by a pawn loses only 10
+// centipawns: it is an equal trade, not a sacrifice, so it is not Brilliant.
+// This is the position after 17.Kxf1 in the game with 17...Bxa3.
+s = emptyState('b');
+s.board[7][5] = { type: 'k', color: 'w' };
+s.board[7][0] = { type: 'r', color: 'w' };
+s.board[5][0] = { type: 'n', color: 'w' }; // knight a3
+s.board[6][2] = { type: 'n', color: 'w' };
+s.board[5][4] = { type: 'b', color: 'w' };
+s.board[6][6] = { type: 'b', color: 'w' };
+s.board[6][0] = { type: 'p', color: 'w' };
+s.board[6][1] = { type: 'p', color: 'w' };
+s.board[5][2] = { type: 'p', color: 'w' };
+s.board[4][3] = { type: 'p', color: 'w' };
+s.board[6][5] = { type: 'p', color: 'w' };
+s.board[5][6] = { type: 'p', color: 'w' };
+s.board[5][7] = { type: 'p', color: 'w' };
+s.board[0][2] = { type: 'k', color: 'b' };
+s.board[0][3] = { type: 'r', color: 'b' };
+s.board[0][5] = { type: 'b', color: 'b' }; // bishop f8
+s.board[0][7] = { type: 'r', color: 'b' };
+s.board[2][2] = { type: 'n', color: 'b' };
+s.board[2][5] = { type: 'n', color: 'b' };
+s.board[2][0] = { type: 'p', color: 'b' };
+s.board[1][1] = { type: 'p', color: 'b' };
+s.board[1][2] = { type: 'p', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'b' };
+s.board[1][5] = { type: 'p', color: 'b' };
+s.board[1][6] = { type: 'p', color: 'b' };
+s.board[2][7] = { type: 'p', color: 'b' };
+const bxa3 = { from: { r: 0, c: 5 }, to: { r: 5, c: 0 } };
+assert.ok(legalMoves(s).some(m => m.from.r === 0 && m.from.c === 5 && m.to.r === 5 && m.to.c === 0), 'Bxa3 is legal');
+assert.strictEqual(sacrificeOffer(s, bxa3), false, 'Bxa3 (bishop for knight, taken back by a pawn) is an equal trade, not a sacrifice');
+assert.strictEqual(temptingReplies(s, bxa3).length, 0, 'no tempting capture after Bxa3');
+assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 90, sacrifice: sacrificeOffer(s, bxa3) }), 'Best', 'Bxa3 is Best, not Brilliant');
 
 // 51. Opening names come from the longest matching line.
 assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');
