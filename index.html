@@ -729,6 +729,59 @@ body.piece-dragging * {
     text-overflow: ellipsis;
 }
 
+.free-moves-help {
+    margin-bottom: 8px;
+}
+
+.free-move-list {
+    max-height: 240px;
+    overflow-y: auto;
+    font-size: 0.92rem;
+    line-height: 2;
+    color: var(--text);
+}
+
+.free-moves-flow {
+    overflow-wrap: anywhere;
+}
+
+.free-move {
+    display: inline;
+    padding: 2px 4px;
+    border-radius: 6px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.free-move:hover {
+    background: var(--panel-2);
+}
+
+.free-move.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+}
+
+.free-move-num {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.free-move.active .free-move-num {
+    color: var(--accent);
+}
+
+.free-var-paren {
+    color: var(--muted);
+}
+
+.free-moves-empty {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+}
+
 .analysis-actions {
     display: flex;
     gap: 6px;
@@ -1966,6 +2019,12 @@ body.piece-dragging * {
                             <div class="engine-line-list"></div>
                         </div>
                     </div>
+
+                    <div class="panel-card review-only" id="freeMovesCard" hidden>
+                        <h2>Moves</h2>
+                        <p class="empty-text free-moves-help">Click a move to show that position. A new move from an older position makes a side variation.</p>
+                        <div id="freeMoveList" class="free-move-list"></div>
+                    </div>
                 </aside>
             </section>
         </div>
@@ -2203,6 +2262,9 @@ let editorState = null;       // position being edited, shown on the board
 let editorTool = null;        // piece to place in the editor: { type, color }, 'erase' or null
 let freeAnalysis = false;     // true on the free analysis board (no game)
 let freeBase = null;          // snapshot of the position the analysis board started from
+let freeRoot = null;          // move tree of the free analysis board; the root is the start position
+let freeCurrent = null;       // node of the free analysis tree shown on the board
+let freeNodes = 0;            // number of moves added to the tree (for node ids)
 let selected = null;          // { r, c } or null
 let legalForSelected = [];    // legal moves for the selected piece
 let lastMove = null;          // { from, to } for highlighting
@@ -2326,6 +2388,8 @@ const analysisBoardBtn = document.getElementById('analysisBoardBtn');
 const reviewHubBtn = document.getElementById('reviewHubBtn');
 const analysisBoardBackBtn = document.getElementById('analysisBoardBackBtn');
 const analysisBoardCardEl = document.getElementById('analysisBoardCard');
+const freeMovesCardEl = document.getElementById('freeMovesCard');
+const freeMoveListEl = document.getElementById('freeMoveList');
 const editorPaletteEl = document.getElementById('editorPalette');
 const editorNoteEl = document.getElementById('editorNote');
 const editorClearBtn = document.getElementById('editorClearBtn');
@@ -2433,6 +2497,7 @@ function syncReviewCard() {
     analysisCardEl.hidden = !review || !hasAnalysis || freeAnalysis || editorMode;
     reviewEmptyEl.hidden = !review || hasAnalysis || freeAnalysis || editorMode || reviewView === 'hub';
     analysisBoardCardEl.hidden = !review || !freeAnalysis;
+    freeMovesCardEl.hidden = !review || !freeAnalysis;
 }
 
 function tabFromHash() {
@@ -2462,6 +2527,8 @@ function setTab(name, opts) {
                 editorMode = false;
                 editorState = null;
                 freeBase = null;
+                freeRoot = null;
+                freeCurrent = null;
                 analysisFlipped = false;
             }
             reviewView = 'hub';
@@ -2646,6 +2713,7 @@ function render() {
 
     renderStatus(status);
     renderMoves();
+    if (freeAnalysis) renderFreeTree();
     renderCaptured();
     updateClockDisplay();
     updateEvalBar();
@@ -4599,6 +4667,8 @@ function backToReviewHub() {
     editorMode = false;
     editorState = null;
     freeBase = null;
+    freeRoot = null;
+    freeCurrent = null;
     analysisFlipped = false;
     lastMove = null;
     selected = null;
@@ -4712,6 +4782,8 @@ function openBoardEditor() {
     reviewView = 'editor';
     editorTool = null;
     freeBase = null;
+    freeRoot = null;
+    freeCurrent = null;
     analysisLine = [];
     viewPly = -1;
     analysisFlipped = false;
@@ -4787,6 +4859,11 @@ function startFreeAnalysis(baseState) {
     freeBase = snapshotState(baseState);
     freeBase.history = [];
     freeBase.keys = [];
+    // A fresh move tree: the root is the start position, and the first move played
+    // from it becomes the main line.
+    freeRoot = { id: 0, move: null, san: '', parent: null, children: [], ply: 0 };
+    freeCurrent = freeRoot;
+    freeNodes = 0;
     analysisLine = [];
     viewPly = -1;
     analysisFlipped = false;
@@ -4851,17 +4928,10 @@ freeUndoBtn.addEventListener('click', () => {
 
 freeResetBtn.addEventListener('click', () => {
     if (!freeAnalysis || !freeBase) return;
-    const s = snapshotState(freeBase);
-    s.history = [];
-    s.keys = [];
-    viewState = s;
-    analysisLine = [];
-    lastMove = null;
-    selected = null;
-    legalForSelected = [];
-    note = '';
+    const flipped = analysisFlipped;
+    startFreeAnalysis(freeBase);
+    analysisFlipped = flipped;
     render();
-    updateButtons();
 });
 
 editorBtn.addEventListener('click', openBoardEditor);
@@ -6037,6 +6107,25 @@ function playAnalysisMove(move) {
         double: legalMove.double,
         castle: legalMove.castle
     };
+    // Free analysis: use the move if it is already in the tree; if not, add it
+    // as the next main line move or as a side variation under this position.
+    if (freeAnalysis && freeRoot && freeCurrent) {
+        const parent = freeCurrent;
+        let node = parent.children.find(ch => sameMove(ch.move, copy));
+        if (!node) {
+            const san = toSAN(snapshotState(viewState), legalMove, legal);
+            node = { id: ++freeNodes, move: copy, san, parent, children: [], ply: parent.ply + 1 };
+            parent.children.push(node);
+        }
+        goToFreeNode(node);
+        if (copy.castle) playSound('castle');
+        else if (copy.promotion) playSound('promote');
+        else if (capturedPiece) playSound('capture');
+        else playSound('move');
+        const freeStatus = getStatus(viewState);
+        if (freeStatus === 'check') playSound('check');
+        return;
+    }
     if (!makeMove(viewState, copy)) return;
     analysisLine.push(copy);
     lastMove = { from: copy.from, to: copy.to };
@@ -6053,21 +6142,144 @@ function playAnalysisMove(move) {
     if (!freeAnalysis) renderAnalysis();
 }
 
+// ---- Free analysis move tree ----
+// The free analysis board keeps a tree of moves, like a Lichess study. The first
+// move from a position is the main line; other moves from the same position are
+// side variations. Click a move in the Moves panel to show that position.
+
+// Moves from the root of the tree to a node.
+function freePath(node) {
+    const moves = [];
+    for (let n = node; n && n.parent; n = n.parent) moves.push(n.move);
+    moves.reverse();
+    return moves;
+}
+
+// The position of a node of the free analysis tree.
+function freeStateFor(node) {
+    const s = snapshotState(freeBase);
+    s.history = [];
+    s.keys = [];
+    for (const m of freePath(node)) makeMove(s, m);
+    return s;
+}
+
+// "1. " before a White move, and "1... " before a Black move that starts a line.
+function freeMoveNumber(node, lineStart) {
+    const whiteMoves = freeBase && freeBase.turn === 'b' ? node.ply % 2 === 0 : node.ply % 2 === 1;
+    const number = Math.ceil(node.ply / 2);
+    if (whiteMoves) return number + '. ';
+    return lineStart ? number + '... ' : '';
+}
+
+// Show a node of the free analysis tree on the board. The engine follows the position.
+function goToFreeNode(node) {
+    if (!freeAnalysis || !freeRoot || !freeBase || !node) return;
+    freeCurrent = node;
+    analysisLine = freePath(node);
+    viewState = freeStateFor(node);
+    lastMove = node.move ? { from: node.move.from, to: node.move.to } : null;
+    selected = null;
+    legalForSelected = [];
+    note = reviewNote();
+    render();
+}
+
+// Draw the Moves panel for the free analysis tree: the main line, with each
+// side variation in parentheses right after the move it branches from.
+function renderFreeTree() {
+    if (!freeMoveListEl) return;
+    freeMoveListEl.innerHTML = '';
+    const emptyBox = () => {
+        const empty = document.createElement('p');
+        empty.className = 'free-moves-empty';
+        empty.textContent = 'No moves yet. Play a move on the board to start the main line.';
+        freeMoveListEl.appendChild(empty);
+    };
+    if (!freeRoot || freeRoot.children.length === 0) {
+        emptyBox();
+        return;
+    }
+    const flow = document.createElement('div');
+    flow.className = 'free-moves-flow';
+    const addMove = (node, lineStart) => {
+        const span = document.createElement('span');
+        span.className = 'free-move' + (node === freeCurrent ? ' active' : '');
+        const numText = freeMoveNumber(node, lineStart);
+        if (numText) {
+            const num = document.createElement('span');
+            num.className = 'free-move-num';
+            num.textContent = numText;
+            span.appendChild(num);
+        }
+        const san = document.createElement('span');
+        san.className = 'free-move-san';
+        san.textContent = node.san;
+        span.appendChild(san);
+        span.title = 'Show this position';
+        span.addEventListener('click', ev => {
+            ev.stopPropagation();
+            goToFreeNode(node);
+        });
+        flow.appendChild(span);
+        flow.appendChild(document.createTextNode(' '));
+    };
+    const walkLine = (start, lineStart) => {
+        let node = start;
+        let first = lineStart;
+        while (node) {
+            addMove(node, first);
+            first = false;
+            for (let i = 1; i < node.children.length; i++) {
+                const open = document.createElement('span');
+                open.className = 'free-var-paren';
+                open.textContent = '(';
+                flow.appendChild(open);
+                walkLine(node.children[i], true);
+                const close = document.createElement('span');
+                close.className = 'free-var-paren';
+                close.textContent = ')';
+                flow.appendChild(close);
+                flow.appendChild(document.createTextNode(' '));
+            }
+            node = node.children[0] || null;
+        }
+    };
+    walkLine(freeRoot.children[0], true);
+    // Other first moves are side variations of the whole line.
+    for (let i = 1; i < freeRoot.children.length; i++) {
+        const open = document.createElement('span');
+        open.className = 'free-var-paren';
+        open.textContent = '(';
+        flow.appendChild(open);
+        walkLine(freeRoot.children[i], true);
+        const close = document.createElement('span');
+        close.className = 'free-var-paren';
+        close.textContent = ')';
+        flow.appendChild(close);
+        flow.appendChild(document.createTextNode(' '));
+    }
+    freeMoveListEl.appendChild(flow);
+    // Keep the active move in view inside the list.
+    const active = freeMoveListEl.querySelector('.free-move.active');
+    if (active && freeMoveListEl.clientHeight > 0) {
+        const listRect = freeMoveListEl.getBoundingClientRect();
+        const moveRect = active.getBoundingClientRect();
+        if (moveRect.top < listRect.top) freeMoveListEl.scrollTop -= listRect.top - moveRect.top + 4;
+        else if (moveRect.bottom > listRect.bottom) freeMoveListEl.scrollTop += moveRect.bottom - listRect.bottom + 4;
+    }
+}
+
 // Take back the last move played on the analysis board.
 function popVariation() {
+    if (freeAnalysis && freeRoot) {
+        // Free analysis board: go to the position before the move shown now.
+        if (freeCurrent && freeCurrent.parent) goToFreeNode(freeCurrent.parent);
+        return;
+    }
     if (analysisLine.length === 0) return;
     analysisLine.pop();
-    if (freeAnalysis && freeBase) {
-        // The analysis board starts from its own position, not from a game.
-        const s = snapshotState(freeBase);
-        s.history = [];
-        s.keys = [];
-        for (const m of analysisLine) makeMove(s, m);
-        viewState = s;
-        lastMove = analysisLine.length > 0 ? { from: analysisLine[analysisLine.length - 1].from, to: analysisLine[analysisLine.length - 1].to } : null;
-    } else {
-        rebuildViewState();
-    }
+    rebuildViewState();
     selected = null;
     legalForSelected = [];
     note = reviewNote();
@@ -6092,8 +6304,11 @@ analysisStartBtn.addEventListener('click', () => {
 
 // Left and right arrow keys step one move back and forth during the analysis review.
 // In a variation, the left arrow key takes back the last move on the analysis board.
+// On the free analysis board the arrow keys walk the move tree, and up and down
+// switch between the variations of a branch.
 document.addEventListener('keydown', e => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const upDown = e.key === 'ArrowUp' || e.key === 'ArrowDown';
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && !(freeAnalysis && upDown)) return;
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (!freeAnalysis && ((!analyzing && analysisRows.length === 0) || !inReview() || !isGameOver())) return;
@@ -6103,8 +6318,18 @@ document.addEventListener('keydown', e => {
     const step = e.key === 'ArrowLeft' ? -1 : 1;
     e.preventDefault();
     if (freeAnalysis) {
-        // On the free analysis board the left arrow takes back the last move.
-        if (step < 0 && analysisLine.length > 0) popVariation();
+        if (e.key === 'ArrowLeft') {
+            if (freeCurrent && freeCurrent.parent) goToFreeNode(freeCurrent.parent);
+        } else if (e.key === 'ArrowRight') {
+            if (freeCurrent && freeCurrent.children.length > 0) goToFreeNode(freeCurrent.children[0]);
+        } else if (freeCurrent && freeCurrent.parent) {
+            const siblings = freeCurrent.parent.children;
+            if (siblings.length > 1) {
+                const at = siblings.indexOf(freeCurrent);
+                const dir = e.key === 'ArrowUp' ? -1 : 1;
+                goToFreeNode(siblings[(at + dir + siblings.length) % siblings.length]);
+            }
+        }
         return;
     }
     if (viewState && analysisLine.length > 0) {
