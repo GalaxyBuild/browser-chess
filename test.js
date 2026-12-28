@@ -1140,8 +1140,7 @@ assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifi
 assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: false, trapEval: 369 }), 'Good', 'a trap gain under 300 is not Tricky');
 assert.strictEqual(moveLabel(60, false, false, { before: 100, after: 40, sacrifice: false, trapEval: 900 }), 'Inaccuracy', 'a trap that loses more than 50 is not Tricky');
 assert.strictEqual(moveLabel(30, true, false, { before: 100, after: 70, sacrifice: false, trapEval: 500 }), 'Best', 'the best move is not Tricky');
-// Trap candidates: all profitable captures (not only lower-value ones), then
-// checks that do not just lose the checking piece.
+// Trap candidates: all profitable captures (not only lower-value ones).
 s = emptyState('w');
 s.board[7][4] = { type: 'k', color: 'w' };
 s.board[0][4] = { type: 'k', color: 'b' };
@@ -1152,7 +1151,9 @@ const trapList = trapCandidates(s, qd2, 3);
 assert.strictEqual(trapList.length, 1, 'one trap candidate: the capture of the knight');
 assert.strictEqual(trapList[0].capture, true, 'the first trap candidate is a capture');
 assert.strictEqual(trapList[0].state.turn, 'w', 'after the reply it is White (the mover) to move');
-// A position where Black has a safe-looking check after a quiet White move.
+// A position where Black has a capture (Qxa3) and a check (Qa1+) after a quiet
+// White move. Only the capture is a trap candidate: a check that loses is not a
+// temptation, so it must not make the quiet move Tricky.
 s = emptyState('w');
 s.board[7][6] = { type: 'k', color: 'w' };
 s.board[6][5] = { type: 'p', color: 'w' };
@@ -1168,11 +1169,37 @@ s.board[6][2] = { type: 'q', color: 'w' }; // white queen c2
 s.board[6][0] = { type: 'p', color: 'w' };
 const a3 = { from: { r: 6, c: 0 }, to: { r: 5, c: 0 } };
 const trapList2 = trapCandidates(s, a3, 3);
-assert.ok(trapList2.some(c => c.capture), 'a tempting capture (Qxa3) is a trap candidate');
-const checkCand = trapList2.find(c => !c.capture);
-assert.ok(checkCand, 'a safe-looking check (Qa1+) is a trap candidate');
-assert.deepStrictEqual(checkCand.move.to, { r: 7, c: 4 }, 'the check is Qa5-a1+');
-assert.strictEqual(checkCand.state.turn, 'w', 'after the check it is White to move');
+assert.ok(trapList2.length >= 1, 'there is a trap candidate after a3');
+assert.ok(trapList2.every(c => c.capture), 'trap candidates are captures only');
+assert.ok(trapList2.some(c => c.move.to.r === 5 && c.move.to.c === 0), 'the tempting capture is Qxa3');
+assert.ok(!trapList2.some(c => !c.capture && c.move.to.r === 7 && c.move.to.c === 4), 'the check Qa1+ is not a trap candidate');
+// No Tricky for the rook trade 33.Rxg7: the rook recapture is fine for Black,
+// and a bad check for Black does not make the capture Tricky.
+rs = emptyState('w');
+rs.board[7][6] = { type: 'k', color: 'w' };
+rs.board[6][6] = { type: 'r', color: 'w' }; // rook g2
+rs.board[4][6] = { type: 'r', color: 'w' }; // rook g4
+rs.board[3][3] = { type: 'b', color: 'w' }; // bishop d5
+rs.board[5][0] = { type: 'p', color: 'w' };
+rs.board[3][1] = { type: 'p', color: 'w' };
+rs.board[4][2] = { type: 'p', color: 'w' };
+rs.board[5][3] = { type: 'p', color: 'w' };
+rs.board[5][5] = { type: 'p', color: 'w' };
+rs.board[4][7] = { type: 'p', color: 'w' };
+rs.board[7][2] = { type: 'q', color: 'w' };
+rs.board[0][7] = { type: 'k', color: 'b' }; // Kh8
+rs.board[0][6] = { type: 'r', color: 'b' }; // Rg8
+rs.board[1][6] = { type: 'r', color: 'b' }; // Rg7
+rs.board[1][2] = { type: 'q', color: 'b' }; // Qc7
+rs.board[1][5] = { type: 'n', color: 'b' }; // Nf7
+rs.board[3][4] = { type: 'b', color: 'b' }; // Be5
+rs.board[4][0] = { type: 'p', color: 'b' };
+rs.board[1][1] = { type: 'p', color: 'b' };
+rs.board[2][3] = { type: 'p', color: 'b' };
+rs.board[2][7] = { type: 'p', color: 'b' };
+const rxg7 = { from: { r: 4, c: 6 }, to: { r: 1, c: 6 } };
+assert.ok(legalMoves(rs).some(m => m.from.r === 4 && m.from.c === 6 && m.to.r === 1 && m.to.c === 6), 'Rxg7 is legal');
+assert.strictEqual(trapCandidates(rs, rxg7, 3).length, 0, 'no trap candidate after Rxg7: the recapture is fine and checks are not traps');
 // captureReplies: lowerOnly keeps only captures by a lower-value piece.
 const all = captureReplies(s, a3, false);
 assert.ok(all.length >= 1 && all.every(c => c.gain > 0), 'all profitable captures have a positive static gain');

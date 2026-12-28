@@ -3335,6 +3335,9 @@ function setTab(name, opts) {
                 analysisFlipped = false;
             }
             reviewView = 'hub';
+        } else if (activeTab === 'play') {
+            // Leaving Play: a browsed position is dropped.
+            leavePlayBrowse();
         }
         activeTab = name;
     }
@@ -3427,7 +3430,7 @@ function render() {
             square.setAttribute('role', 'gridcell');
             square.setAttribute('aria-label', FILES[c] + (8 - r) + (squarePiece ? ', ' + colorName(squarePiece.color) + ' ' + pieceTypeName(squarePiece.type) : ', empty'));
 
-            if (!viewState && lastMove && ((lastMove.from.r === r && lastMove.from.c === c) ||
+            if (lastMove && ((lastMove.from.r === r && lastMove.from.c === c) ||
                 (lastMove.to.r === r && lastMove.to.c === c))) {
                 square.classList.add('last-move');
             }
@@ -3554,9 +3557,16 @@ function pieceTypeName(type) {
 
 function renderStatus(status) {
     const computerTurn = mode === 'pvc' && state.turn === computerColor();
+    // True while the player looks at an earlier move of the Play game.
+    const browsing = !inReview() && viewState && activeTab === 'play';
     turnEl.textContent = colorName(state.turn) + (computerTurn ? ' (computer)' : '') + ' to move';
+    const browsingText = viewPly <= 0
+        ? 'Viewing the starting position. Press the right arrow key to go forward.'
+        : `Viewing move ${viewPly} of ${gameMoves.length}. Press the right arrow key to go forward.`;
     if (thinking) {
-        messageEl.textContent = 'Computer is thinking...';
+        messageEl.textContent = browsing ? 'Computer is thinking... ' + browsingText : 'Computer is thinking...';
+    } else if (browsing) {
+        messageEl.textContent = browsingText;
     } else if (note) {
         messageEl.textContent = note;
     } else if (extraResult) {
@@ -3953,6 +3963,9 @@ function showPromotionDialog() {
 }
 
 function doMove(move) {
+    // A browsed position goes back to the live game when a move is played,
+    // for example the computer's reply while the player looks back.
+    leavePlayBrowse();
     const piece = state.board[move.from.r][move.from.c];
     // Take the time used for this move from the mover's clock. If the clock is
     // empty before the move is completed, the mover loses on time.
@@ -4097,6 +4110,7 @@ function showResultPopup() {
 
 // Called when the game ends: play the end sound and show the result popup once.
 function afterGameEnd() {
+    if (leavePlayBrowse()) render();
     if (resultPopupShown) return;
     const info = resultInfo();
     if (!info) return;
@@ -4132,7 +4146,7 @@ function rebuildGame() {
 }
 
 function takeback() {
-    if (gameMoves.length === 0 || isGameOver() || analyzing || pendingPromotion || inReview()) return;
+    if (gameMoves.length === 0 || isGameOver() || analyzing || pendingPromotion || inReview() || viewState) return;
     if (mode === 'pvc') {
         if (computerTimer) clearTimeout(computerTimer);
         computerTimer = null;
@@ -4281,6 +4295,7 @@ function flagPlayer(color) {
     const info = timeoutInfo(state.board, color);
     extraResult = { text: info.text, winner: info.winner, kind: 'timeout' };
     note = '';
+    leavePlayBrowse();
     render();
     afterGameEnd();
 }
@@ -4854,7 +4869,7 @@ function updateButtons() {
     const busy = over || thinking || !!viewState || !!pendingPromotion;
     resignBtn.disabled = busy;
     drawBtn.disabled = busy;
-    takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview());
+    takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview() && !viewState);
     // The Analyze button is green only when it can start a new analysis: a game
     // with no analysis yet, or a game analyzed at a lower depth than the depth
     // picked now. A game that is already analyzed at this depth or deeper shows
@@ -5496,6 +5511,7 @@ reviewGameOpenBtn.addEventListener('click', () => {
     viewState = null;
     viewPly = -1;
     analysisLine = [];
+    lastMove = gameMoves.length ? { from: gameMoves[gameMoves.length - 1].from, to: gameMoves[gameMoves.length - 1].to } : null;
     selected = null;
     legalForSelected = [];
     showReviewView('game');
@@ -6428,7 +6444,7 @@ function updateEvalBar() {
     }
     // With a clock the computer's move comes first: the bar does not search
     // while the computer is about to move, so the engine is free for the move.
-    if (clockEnabled() && mode === 'pvc' && !viewState && state.turn === computerColor() && !isGameOver()) {
+    if (clockEnabled() && mode === 'pvc' && !inReview() && state.turn === computerColor() && !isGameOver()) {
         pauseEval();
         stopStockfish();
         evalBarEl.dataset.depth = String(evalShownDepth);
@@ -7152,7 +7168,8 @@ analysisBackBtn.addEventListener('click', () => {
     viewState = null;
     viewPly = -1;
     analysisLine = [];
-    lastMove = null;
+    // The final position still shows the last move of the game.
+    lastMove = gameMoves.length ? { from: gameMoves[gameMoves.length - 1].from, to: gameMoves[gameMoves.length - 1].to } : null;
     note = '';
     render();
     if (analysisRows.length > 0) renderAnalysis();
@@ -7167,11 +7184,12 @@ analysisStartBtn.addEventListener('click', () => {
 // In a variation, the left arrow key takes back the last move on the analysis board.
 // On the free analysis board the arrow keys walk the move tree, and up and down
 // switch between the variations of a branch. The on-screen arrow buttons below
-// the board call the same function.
+// the board call the same function. In a Play game the same left and right keys
+// look back and forward through the moves played so far (see stepPlayArrow).
 document.addEventListener('keydown', e => {
     const tag = e.target && e.target.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-    if (stepReviewArrow(e.key)) e.preventDefault();
+    if (stepReviewArrow(e.key) || stepPlayArrow(e.key)) e.preventDefault();
 });
 
 function stepReviewArrow(key) {
@@ -7206,7 +7224,7 @@ function stepReviewArrow(key) {
         // Right arrow at the last move: go back to the finished game.
         viewState = null;
         viewPly = -1;
-        lastMove = null;
+        lastMove = gameMoves.length ? { from: gameMoves[gameMoves.length - 1].from, to: gameMoves[gameMoves.length - 1].to } : null;
         note = '';
         render();
         if (!analyzing) renderAnalysis();
@@ -7214,6 +7232,57 @@ function stepReviewArrow(key) {
     }
     const next = Math.max(0, Math.min(gameMoves.length, current + step));
     if (next !== current) showAnalysisPosition(next);
+    return true;
+}
+
+// A Play game lets the player look at earlier moves with the arrow keys, like
+// the review. The board is read-only while looking back. The right arrow key at
+// the last move shows the live game again, and so does any new move (the
+// computer's reply, a flag fall or the end of the game).
+function stepPlayArrow(key) {
+    if (key !== 'ArrowLeft' && key !== 'ArrowRight') return false;
+    if (activeTab !== 'play' || playView !== 'game' || inReview()) return false;
+    if (pendingPromotion || document.querySelector('.promotion-overlay')) return false;
+    const total = gameMoves.length;
+    if (total === 0) return false;
+    if (key === 'ArrowLeft') {
+        const current = viewState ? viewPly : total;
+        if (current <= 0) return true;
+        showPlayPosition(current - 1);
+        return true;
+    }
+    if (!viewState) return true; // already at the live position
+    if (viewPly + 1 >= total) {
+        if (leavePlayBrowse()) render();
+        return true;
+    }
+    showPlayPosition(viewPly + 1);
+    return true;
+}
+
+// Replay the Play game up to `plies` moves and show that position on the board.
+function showPlayPosition(plies) {
+    viewPly = Math.max(0, Math.min(gameMoves.length, plies));
+    analysisLine = [];
+    rebuildViewState();
+    selected = null;
+    legalForSelected = [];
+    premove = null;
+    selectingPremove = false;
+    note = '';
+    render();
+}
+
+// Leave a browsed position in a Play game and show the live game again. The
+// caller draws the board. Returns true when a browsed position was left.
+function leavePlayBrowse() {
+    if (!viewState || inReview()) return false;
+    viewState = null;
+    viewPly = -1;
+    analysisLine = [];
+    selected = null;
+    legalForSelected = [];
+    lastMove = gameMoves.length ? { from: gameMoves[gameMoves.length - 1].from, to: gameMoves[gameMoves.length - 1].to } : null;
     return true;
 }
 
@@ -7237,6 +7306,11 @@ document.addEventListener('keydown', e => {
     if (document.querySelector('.promotion-overlay')) return;
     if (activeTab !== 'play') return; // the Review tab keys handle the arrows there
     if (e.key !== 'Escape') return;
+    // Escape also leaves a browsed position and shows the live game again.
+    if (leavePlayBrowse()) {
+        render();
+        return;
+    }
     if (!selected && !premove) return;
     clearPremove();
     render();

@@ -1277,33 +1277,17 @@ function hadTemptingCapture(state, reply) {
     return materialBalance(after, state.turn) < materialBalance(state, state.turn);
 }
 
-// Replies for the other side after `move` that can spring a trap: first the
-// tempting captures (see temptingReplies), then checks that do not just lose the
-// checking piece. Returns up to `limit` replies: [{ move, capture, after, state }].
-// `state` is the position after the reply, with the mover to move.
+// Replies for the other side after `move` that can spring a trap: the captures
+// that appear to win material (see captureReplies). A check is not a trap: the
+// other side is not tempted to play it, and a bad check does not make the
+// mover's move Tricky. Returns up to `limit` replies: [{ move, capture, after,
+// state }]. `state` is the position after the reply, with the mover to move.
 function trapCandidates(state, move, limit) {
     limit = limit || 3;
-    const caps = captureReplies(state, move, false);
-    const after = caps.length ? caps[0].after : childState(state, applyMove(state, move));
     const out = [];
-    for (const cap of caps) {
+    for (const cap of captureReplies(state, move, false)) {
         if (out.length >= limit) break;
         out.push({ move: cap.move, capture: true, after: cap.after, state: cap.state });
-    }
-    if (out.length >= limit) return out;
-    for (const reply of legalMoves(after)) {
-        if (out.length >= limit) break;
-        if (after.board[reply.to.r][reply.to.c]) continue; // captures are above
-        const replyState = childState(after, applyMove(after, reply));
-        if (!isKingInCheck(replyState.board, replyState.turn)) continue;
-        // A check that simply loses the checking piece is not tempting.
-        let losesChecker = false;
-        for (const take of legalMoves(replyState)) {
-            if (take.to.r !== reply.to.r || take.to.c !== reply.to.c) continue;
-            if (staticCaptureGain(replyState, take) > 0) { losesChecker = true; break; }
-        }
-        if (losesChecker) continue;
-        out.push({ move: reply, capture: false, after, state: replyState });
     }
     return out;
 }
@@ -1323,9 +1307,9 @@ function trapCandidates(state, move, limit) {
 // to 20 that keeps at least an equal game (after at least -20), when the mover
 // was not already clearly winning (under +300).
 // Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
-// game, that sets a trap: a tempting reply of the other side (a capture that
-// looks good, or a check that looks safe) is bad for them by at least 300. It
-// does not need a sacrifice.
+// game, that sets a trap: a capture for the other side that looks good (it wins
+// material by the static count) is bad for them by at least 300. It does not
+// need a sacrifice.
 const LABEL_EXCELLENT = 20;
 const LABEL_GOOD = 50;
 const LABEL_INACCURACY = 120;
