@@ -3575,6 +3575,8 @@ function setTab(name, opts) {
         }
         activeTab = name;
     }
+    // A finished game is not continued: coming to Play opens the setup page.
+    if (changed && name === 'play' && playView === 'game' && isGameOver()) goToPlayLobby();
     if (!opts.fromHash && tabFromHash() !== name) {
         // Keep the address in step, so the Back button and a refresh work.
         if (history.pushState) history.pushState(null, '', '#' + name);
