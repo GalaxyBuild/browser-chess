@@ -5015,7 +5015,7 @@ function saveHistory(list) {
 // The parts of the analysis that are stored with a history entry.
 function analysisSnapshot() {
     return {
-        v: 1,
+        v: 2,
         depth: analysisDepthUsed,
         engine: analysisEngine,
         rows: analysisRows.map(r => ({
@@ -5035,7 +5035,7 @@ function analysisSnapshot() {
 // with its review ready. Returns false when the entry has no usable analysis.
 function restoreStoredAnalysis(entry) {
     const a = entry && entry.analysis;
-    if (!a || a.v !== 1 || !Array.isArray(a.rows) || a.rows.length !== gameMoves.length) return false;
+    if (!a || a.v !== 2 || !Array.isArray(a.rows) || a.rows.length !== gameMoves.length) return false;
     analysisRows = a.rows.map(r => ({
         san: r.san,
         evalWhite: r.evalWhite,
@@ -6643,7 +6643,7 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
         const wasBest = !!before.best && before.best === uciOf(playedMoves[i]);
         if (inBook && loss < LABEL_MISTAKE) continue;
         if (loss > LABEL_GOOD || afterForMover < -LABEL_GOOD) continue;
-        sacrifices[i] = temptingReplies(s, playedMoves[i]).length > 0;
+        sacrifices[i] = sacrificeOffer(s, playedMoves[i]);
         if (wasBest) continue; // only Brilliant can apply; no trap check is needed
         let bestTrap = null;
         for (const cand of trapCandidates(s, playedMoves[i], 3)) {

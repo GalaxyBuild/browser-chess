@@ -813,6 +813,33 @@ s.board[5][1] = { type: 'p', color: 'w' }; // pawn b3 blocks the b3 square
 const bxb3 = { from: { r: 6, c: 0 }, to: { r: 5, c: 1 } };
 assert.strictEqual(sacrificeOffer(s, bxb3), false, 'Bxb3 with a bishop that cannot be saved is a desperado move, not a sacrifice');
 assert.strictEqual(moveLabel(0, true, false, { before: 250, after: 300, sacrifice: sacrificeOffer(s, bxb3) }), 'Best', 'Bxb3 is Best, not Brilliant');
+// A quiet move does not offer a piece that the other side could already take:
+// here the knight could take the bishop (for 10 centipawns) before the queen
+// move, so the queen move is not a sacrifice and it cannot be Brilliant.
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' }; // white king e1
+s.board[0][7] = { type: 'k', color: 'b' }; // black king h8
+s.board[3][3] = { type: 'b', color: 'w' }; // white bishop d5
+s.board[4][2] = { type: 'p', color: 'w' }; // pawn c4 defends d5
+s.board[1][4] = { type: 'n', color: 'b' }; // black knight e7 attacks d5
+s.board[5][6] = { type: 'q', color: 'w' }; // white queen g3
+const qg4 = { from: { r: 5, c: 6 }, to: { r: 4, c: 6 } };
+assert.ok(temptingReplies(s, qg4).length > 0, 'the knight can still take the bishop after Qg4');
+assert.strictEqual(sacrificeOffer(s, qg4), false, 'Qg4 is not a sacrifice: the knight could already take the bishop');
+assert.strictEqual(moveLabel(0, false, false, { before: 80, after: 110, sacrifice: sacrificeOffer(s, qg4) }), 'Excellent', 'Qg4 is Excellent, not Brilliant');
+// A capture that only wins 10 centipawns by the static count is not an offer,
+// even when the move makes it possible: a rook moves off the e-file and frees
+// the knight on e7, which can then take the bishop on d5 (330 for 320).
+s = emptyState('w');
+s.board[7][7] = { type: 'k', color: 'w' }; // white king h1
+s.board[0][4] = { type: 'k', color: 'b' }; // black king e8
+s.board[1][4] = { type: 'n', color: 'b' }; // black knight e7, pinned by the rook
+s.board[6][4] = { type: 'r', color: 'w' }; // white rook e2
+s.board[3][3] = { type: 'b', color: 'w' }; // white bishop d5
+s.board[4][2] = { type: 'p', color: 'w' }; // pawn c4 defends d5
+const ra2 = { from: { r: 6, c: 4 }, to: { r: 6, c: 0 } };
+assert.ok(temptingReplies(s, ra2).some(o => o.gain === 10), 'the freed knight can take the bishop for 10');
+assert.strictEqual(sacrificeOffer(s, ra2), false, 'a 10-centipawn gain is not a sacrifice offer');
 
 // 51. Opening names come from the longest matching line.
 assert.strictEqual(openingNameFor(['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6']), 'Sicilian Defense: Najdorf Variation');

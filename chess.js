@@ -1246,11 +1246,35 @@ function temptingCapture(state, move) {
     return null;
 }
 
-// True when the move leaves any of the mover's pieces where the other side can
-// take it and appear to win material: a pawn takes a knight, a piece is left
-// undefended, and so on. The offered piece does not have to be the moved piece.
+// True when the move offers material: the other side gets a tempting capture
+// (see temptingReplies) that wins at least a pawn by the static count and that
+// it did not have before the move. A capture that was already there (a piece
+// that was en prise before the move, such as a bishop a knight could already
+// take) is not an offer made by this move. The offered piece does not have to
+// be the moved piece.
 function sacrificeOffer(state, move) {
-    return temptingReplies(state, move).length > 0;
+    return temptingReplies(state, move)
+        .filter(o => o.gain >= PIECE_VALUES.p)
+        .some(o => !hadTemptingCapture(state, o.move));
+}
+
+// True when `reply` (a capture by the other side from the position after the
+// judged move) was already a tempting capture in `state`, the position before
+// that move. See temptingReplies.
+function hadTemptingCapture(state, reply) {
+    const victim = state.board[reply.to.r][reply.to.c];
+    const capturer = state.board[reply.from.r][reply.from.c];
+    if (!victim || victim.color !== state.turn || victim.type === 'k') return false;
+    if (!capturer || capturer.color === state.turn) return false;
+    const capturerValue = capturer.type === 'k' ? 0 : PIECE_VALUES[capturer.type];
+    if (capturerValue >= PIECE_VALUES[victim.type]) return false;
+    const now = legalMoves(state).find(m => m.from.r === reply.from.r && m.from.c === reply.from.c
+        && m.to.r === reply.to.r && m.to.c === reply.to.c);
+    if (!now) return false;
+    if (staticCaptureGain(state, now) < PIECE_VALUES.p) return false;
+    if (pieceCannotBeSaved(state, reply.to.r, reply.to.c)) return false;
+    const after = childState(state, applyMove(state, now));
+    return materialBalance(after, state.turn) < materialBalance(state, state.turn);
 }
 
 // Replies for the other side after `move` that can spring a trap: first the
@@ -1444,8 +1468,8 @@ function analyzeGame(moves, depth) {
         if (!isFinite(loss) || loss < 0) loss = 0;
         if (loss > MATE_SCORE) loss = MATE_SCORE;
 
-        // A sacrifice offer: look at the position after the other side takes it.
-        const sacrifice = temptingReplies(s, legalMove).length > 0;
+        // A sacrifice offer: a new tempting capture for the other side (see sacrificeOffer).
+        const sacrifice = sacrificeOffer(s, legalMove);
         let trapEval = null;
         if (!wasBest && !(inBook && loss < LABEL_MISTAKE) && loss <= LABEL_GOOD && afterForMover >= -LABEL_GOOD) {
             for (const cand of trapCandidates(s, legalMove, 3)) {
