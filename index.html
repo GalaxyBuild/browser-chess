@@ -464,7 +464,7 @@ body.piece-dragging .square.selected {
 
 .board-arrow line {
     stroke: #ff9800;
-    stroke-width: 0.11;
+    stroke-width: 0.22;
     stroke-linecap: round;
     opacity: 0.8;
 }
@@ -549,8 +549,8 @@ body.piece-dragging .square.selected {
 
 .piece .piece-icon {
     flex: 0 0 auto;
-    width: 118%;
-    height: 118%;
+    width: 104%;
+    height: 104%;
     filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.35));
 }
 
@@ -2881,8 +2881,47 @@ const BOARD_THEMES = [
 const PIECE_SETS = [
     { id: 'classic', name: 'Classic' },
     { id: 'tournament', name: 'Tournament' },
-    { id: 'modern', name: 'Modern' }
+    { id: 'modern', name: 'Modern' },
+    { id: 'bold', name: 'Bold' },
+    { id: 'soft', name: 'Soft' },
+    { id: 'royal', name: 'Royal' }
 ];
+// Extra piece sets: the Classic shapes with new colors and outlines.
+const PIECE_VARIANTS = {
+    bold: { white: '#ffffff', black: '#141414', inner: '#f2f2f2', outline: '#000000', strokeWidth: 2.6 },
+    soft: { white: '#fbf9f4', black: '#3b3833', inner: '#ece8e0', outline: '#6b645a', strokeWidth: 1 },
+    royal: { white: '#f6f3ff', black: '#2f2745', inner: '#d9d1ef', outline: '#241c3a', strokeWidth: 1.8 }
+};
+(function buildPieceVariants() {
+    const sprite = document.querySelector('.piece-sprite');
+    if (!sprite) return;
+    for (const [id, v] of Object.entries(PIECE_VARIANTS)) {
+        for (const color of ['w', 'b']) {
+            for (const type of ['k', 'q', 'r', 'b', 'n', 'p']) {
+                const base = sprite.querySelector('#pc-classic-' + color + '-' + type);
+                if (!base) continue;
+                const sym = document.createElementNS(SVG_NS, 'symbol');
+                sym.setAttribute('id', 'pc-' + id + '-' + color + '-' + type);
+                sym.setAttribute('viewBox', base.getAttribute('viewBox') || '0 0 45 45');
+                let html = base.innerHTML;
+                html = html.replace(/stroke-width="([0-9.]+)"/g, (m, n) =>
+                    'stroke-width="' + (parseFloat(n) * v.strokeWidth / 1.5).toFixed(2) + '"');
+                if (color === 'w') {
+                    html = html.replace(/fill="#fff"/g, 'fill="' + v.white + '"')
+                        .replace(/fill="#000"/g, 'fill="' + v.outline + '"')
+                        .replace(/stroke="#000"/g, 'stroke="' + v.outline + '"');
+                } else {
+                    html = html.replace(/fill="#000"/g, 'fill="' + v.black + '"')
+                        .replace(/stroke="#000"/g, 'stroke="' + v.outline + '"')
+                        .replace(/fill="#ececec"/g, 'fill="' + v.inner + '"')
+                        .replace(/stroke="#ececec"/g, 'stroke="' + v.inner + '"');
+                }
+                sym.innerHTML = html;
+                sprite.appendChild(sym);
+            }
+        }
+    }
+})();
 let boardThemeId = 'brown';
 let pieceSetId = 'classic';
 
@@ -3750,9 +3789,9 @@ function makeAnnotationArrow(from, to, flipped, preview) {
     const len = Math.hypot(dx, dy);
     if (len < 0.05) return null;
     const ux = dx / len, uy = dy / len;
-    const headLen = Math.min(0.34, len * 0.45);
-    const headW = 0.22;
-    const tipX = bx - ux * 0.1, tipY = by - uy * 0.1;
+    const headLen = Math.min(0.52, len * 0.46);
+    const headW = 0.58;
+    const tipX = bx - ux * 0.14, tipY = by - uy * 0.14;
     const baseX = tipX - ux * headLen, baseY = tipY - uy * headLen;
     const px = -uy, py = ux;
     const g = document.createElementNS(SVG_NS, 'g');
@@ -4228,7 +4267,7 @@ function onPiecePointerDown(e, r, c) {
     const hit = e.currentTarget.getBoundingClientRect();
     const hitDx = e.clientX - (hit.left + hit.width / 2);
     const hitDy = e.clientY - (hit.top + hit.height / 2);
-    const grabRadius = Math.min(hit.width, hit.height) * 0.42;
+    const grabRadius = Math.min(hit.width, hit.height) * 0.38;
     if (hitDx * hitDx + hitDy * hitDy > grabRadius * grabRadius) return;
     e.preventDefault();
 
