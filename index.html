@@ -5546,7 +5546,24 @@ function updateButtons() {
         analyzeBtn.title = 'Analyze every move of this game with Stockfish.';
     }
     analysisDepthSelect.disabled = analyzing;
-    if (reviewGameOpenBtn) reviewGameOpenBtn.disabled = !over || gameMoves.length === 0 || analyzing;
+    // The Game Review card is never disabled: it opens the game just played,
+    // the latest game from History, or sends the player to Play if none exist.
+    if (reviewGameOpenBtn) {
+        reviewGameOpenBtn.disabled = false;
+        const lastEntry = over && gameMoves.length > 0
+            ? null
+            : loadHistory().find(e => e && Array.isArray(e.moves) && e.moves.length > 0);
+        if (over && gameMoves.length > 0) {
+            reviewGameOpenBtn.textContent = 'Open game review';
+            reviewGameOpenBtn.title = 'Open the game just played.';
+        } else if (lastEntry) {
+            reviewGameOpenBtn.textContent = 'Review last game';
+            reviewGameOpenBtn.title = 'Open the latest finished game from History.';
+        } else {
+            reviewGameOpenBtn.textContent = 'Play a game first';
+            reviewGameOpenBtn.title = 'Start a game in Play. Finished games show up here to review.';
+        }
+    }
     playReviewBtnEl.disabled = !over || gameMoves.length === 0 || analyzing || inReview();
     // The Cancel premove button shows while a premove, or a premove piece, is set.
     cancelPremoveBtn.hidden = !(premove || (selectingPremove && selected));
@@ -6183,7 +6200,22 @@ function openGameReview() {
     else setTab('review');
 }
 
-reviewGameOpenBtn.addEventListener('click', openGameReview);
+// The Game Review card opens the current finished game, or the latest finished
+// game from History. With no finished game yet, it opens the Play setup.
+function openGameReviewCard() {
+    if (isGameOver() && gameMoves.length > 0) {
+        openGameReview();
+        return;
+    }
+    const last = loadHistory().find(e => e && Array.isArray(e.moves) && e.moves.length > 0);
+    if (last) {
+        loadHistoryEntry(last.id);
+        return;
+    }
+    setTab('play');
+}
+
+reviewGameOpenBtn.addEventListener('click', openGameReviewCard);
 playReviewBtnEl.addEventListener('click', openGameReview);
 
 // Leave the game review, the editor or the analysis board and show the Review hub.
