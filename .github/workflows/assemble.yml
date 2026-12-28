@@ -1,0 +1,25 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "0f5339f59c9a08d01e1628a74622e6baf1867cb4a69eebb361fd19e6448c4b35  /tmp/apply.patch" | sha256sum -c
+          git apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "0392f0d98536dd853474e4a3f136572d2feb87f2"
+          test "$(git hash-object README.md)" = "e1b56561e228b423afe7f506412447f8f3aa565a"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Start drags near the piece, make the board bigger, and add more board themes"
+          git push origin HEAD:main
