@@ -1,0 +1,32 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.go'
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "4c252ea79afedcd8094a20051aa02429f7ea511a8f405310ecc3b75361342775"
+          git apply --whitespace=nowarn /tmp/apply.patch
+      - name: Check hashes
+        run: |
+          set -e
+          test "$(git hash-object index.html)" = "ce6bfe40dc09f3487c64cdd815c493a0606912c8"
+          test "$(git hash-object README.md)" = "cb4d127be9a7716733dda46c0ceec939f774af7a"
+      - name: Commit
+        run: |
+          set -e
+          git config user.name "GalaxyBuild"
+          git config user.email "GalaxyBuild@users.noreply.github.com"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git commit -m "Redesign the site: Play setup page, Review hub, board editor, analysis board"
+          git push
