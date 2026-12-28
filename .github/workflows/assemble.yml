@@ -1,0 +1,25 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "7f1e1db2087c0780463babc3e2e1c79959d86d1b86381095df307f6a1c621673  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "4894c2ee325a45a0d191c0d0bb26cc41a823db5a"
+          test "$(git hash-object README.md)" = "22567356eba6d475af4b1a956842b776eb8eee41"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Move board editor palette to the side and toggle pieces on click"
+          git push origin HEAD:main
