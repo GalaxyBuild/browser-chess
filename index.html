@@ -631,6 +631,26 @@ body.piece-dragging * {
     line-height: 1.7;
 }
 
+.move-list .move-san {
+    cursor: pointer;
+    border-radius: 4px;
+    padding: 1px 4px;
+    touch-action: manipulation;
+}
+
+.move-list .move-san:hover,
+.move-list .move-san:focus-visible {
+    background: var(--panel-2);
+    color: var(--accent);
+    outline: none;
+}
+
+.move-list .move-san.active {
+    background: var(--panel-2);
+    color: var(--accent);
+    font-weight: 700;
+}
+
 /* ---- Game analysis card ---- */
 .accuracy-grid {
     display: flex;
@@ -2498,9 +2518,11 @@ body.piece-dragging * {
 
             <div id="playGameBar" class="game-bar" hidden>
                 <button id="resetBtn" class="tool-btn" type="button">New game</button>
+                <button id="playReviewBtn" class="tool-btn primary-btn" type="button" disabled>Game Review</button>
                 <button id="takebackBtn" class="tool-btn" type="button" disabled>Takeback</button>
                 <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
                 <button id="resignBtn" class="tool-btn" type="button">Resign</button>
+                <button id="cancelPremoveBtn" class="tool-btn" type="button" hidden>Cancel premove</button>
                 <button id="exportBtn" class="tool-btn bar-end" type="button" disabled>Export PGN</button>
             </div>
         </div>
@@ -2751,7 +2773,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture, and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection. Escape also cancels a selection or a premove. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click or drag a piece to move it. Click a piece to see its legal moves, then click a marked square. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -3046,6 +3068,8 @@ const boardEl = document.getElementById('board');
 const turnEl = document.getElementById('turnIndicator');
 const messageEl = document.getElementById('statusMessage');
 const resetBtn = document.getElementById('resetBtn');
+const playReviewBtnEl = document.getElementById('playReviewBtn');
+const cancelPremoveBtn = document.getElementById('cancelPremoveBtn');
 const moveListEl = document.getElementById('moveList');
 const capturedByWhiteEl = document.getElementById('capturedByWhite');
 const capturedByBlackEl = document.getElementById('capturedByBlack');
@@ -3600,15 +3624,58 @@ function renderMoves() {
     const shown = viewState || state;
     const opening = openingNameFor(shown.history);
     openingNameEl.textContent = opening ? 'Opening: ' + opening : '';
-    const pairs = Math.ceil(shown.history.length / 2);
+    // In a Play game every move in the panel can be clicked to show that moment.
+    const canJump = activeTab === 'play' && !inReview() && playView === 'game';
+    const listHistory = canJump ? state.history : shown.history;
+    const currentPly = viewState ? viewPly : gameMoves.length;
+    const addMove = (li, san, ply) => {
+        const span = document.createElement('span');
+        span.className = 'move-san' + (canJump && currentPly === ply ? ' active' : '');
+        span.textContent = san;
+        if (canJump) {
+            span.setAttribute('role', 'button');
+            span.tabIndex = 0;
+            span.title = 'Show the position after this move';
+            span.addEventListener('click', () => jumpPlayMove(ply));
+            span.addEventListener('keydown', ev => {
+                if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); jumpPlayMove(ply); }
+            });
+        }
+        li.appendChild(span);
+    };
+    const pairs = Math.ceil(listHistory.length / 2);
     for (let i = 0; i < pairs; i++) {
         const li = document.createElement('li');
-        const whiteMove = shown.history[i * 2];
-        const blackMove = shown.history[i * 2 + 1];
-        li.textContent = `${i + 1}. ${whiteMove}` + (blackMove ? ` ${blackMove}` : '');
+        li.appendChild(document.createTextNode(`${i + 1}. `));
+        addMove(li, listHistory[i * 2], i * 2 + 1);
+        if (listHistory[i * 2 + 1]) {
+            li.appendChild(document.createTextNode(' '));
+            addMove(li, listHistory[i * 2 + 1], i * 2 + 2);
+        }
         moveListEl.appendChild(li);
     }
-    moveListEl.scrollTop = moveListEl.scrollHeight;
+    // Keep the move shown on the board in view; at the live game show the end.
+    const activeMove = moveListEl.querySelector('.move-san.active');
+    if (activeMove && moveListEl.clientHeight > 0) {
+        const listRect = moveListEl.getBoundingClientRect();
+        const moveRect = activeMove.getBoundingClientRect();
+        if (moveRect.top < listRect.top) moveListEl.scrollTop -= listRect.top - moveRect.top + 4;
+        else if (moveRect.bottom > listRect.bottom) moveListEl.scrollTop += moveRect.bottom - listRect.bottom + 4;
+    } else if (!viewState) {
+        moveListEl.scrollTop = moveListEl.scrollHeight;
+    }
+}
+
+// Jump to a move in a Play game by clicking it in the move panel.
+function jumpPlayMove(ply) {
+    if (activeTab !== 'play' || playView !== 'game' || inReview()) return;
+    if (pendingPromotion) return;
+    if (document.querySelector('.promotion-overlay')) return;
+    if (ply >= gameMoves.length) {
+        if (leavePlayBrowse()) render();
+        return;
+    }
+    showPlayPosition(ply);
 }
 
 function renderCaptured() {
@@ -3681,10 +3748,23 @@ function tryPremove() {
     return true;
 }
 
-// Right click on the board cancels a premove or a selection.
+// Right click on the board cancels a premove, a selection or a drag at once,
+// when the button goes down (not when it comes up).
+boardEl.addEventListener('pointerdown', e => {
+    if (e.button !== 2) return;
+    e.preventDefault();
+    if (dragging) { cancelDrag(); return; }
+    if (!premove && !selected) return;
+    clearPremove();
+    render();
+});
 boardEl.addEventListener('contextmenu', e => {
     e.preventDefault();
-    if (dragging || (!premove && !selected)) return;
+});
+
+// The Cancel premove button (also for touch screens, which have no right click).
+cancelPremoveBtn.addEventListener('click', () => {
+    if (!premove && !selected) return;
     clearPremove();
     render();
 });
@@ -3700,6 +3780,9 @@ function onSquareClick(r, c) {
     if (isOverStatus(status)) return;
 
     const piece = shown.board[r][c];
+    // Clicking a legal target ends the move, also when the target holds one of
+    // your own pieces (a premove recapture).
+    if (selected && !(selected.r === r && selected.c === c) && attemptMoveTo(r, c)) return;
     // A piece of the side to move is a normal pick, unless it is the computer's
     // piece or the computer is still thinking. The other side's piece is a premove pick.
     const ownPick = piece && piece.color === shown.turn && !thinking &&
@@ -3798,6 +3881,15 @@ function onPiecePointerDown(e, r, c) {
     const shown = activeState();
     const status = getStatus(shown);
     if (isOverStatus(status)) return;
+    // Clicking a piece that is a legal target (a premove recapture onto your own
+    // piece) makes the premove instead of picking up that piece.
+    if (selected && !(selected.r === r && selected.c === c) && legalForSelected.some(m => m.to.r === r && m.to.c === c)) {
+        e.preventDefault();
+        attemptMoveTo(r, c);
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 0);
+        return;
+    }
     const piece = shown.board[r][c];
     const premoveNow = premoveSide();
     const asPremove = !inReview() && piece && premoveNow !== null && piece.color === premoveNow;
@@ -4093,6 +4185,14 @@ function showResultPopup() {
     text.textContent = info.text;
     const actions = document.createElement('div');
     actions.className = 'result-actions';
+    const reviewBtn = document.createElement('button');
+    reviewBtn.type = 'button';
+    reviewBtn.className = 'tool-btn primary-btn';
+    reviewBtn.textContent = 'Game Review';
+    reviewBtn.addEventListener('click', () => {
+        overlay.remove();
+        openGameReview();
+    });
     const newBtn = document.createElement('button');
     newBtn.type = 'button';
     newBtn.className = 'tool-btn';
@@ -4106,6 +4206,7 @@ function showResultPopup() {
     closeBtn.className = 'tool-btn';
     closeBtn.textContent = 'Close';
     closeBtn.addEventListener('click', () => overlay.remove());
+    actions.appendChild(reviewBtn);
     actions.appendChild(newBtn);
     actions.appendChild(closeBtn);
     dialog.appendChild(title);
@@ -4906,6 +5007,9 @@ function updateButtons() {
     }
     analysisDepthSelect.disabled = analyzing;
     if (reviewGameOpenBtn) reviewGameOpenBtn.disabled = !over || gameMoves.length === 0 || analyzing;
+    playReviewBtnEl.disabled = !over || gameMoves.length === 0 || analyzing || inReview();
+    // The Cancel premove button shows while a premove, or a premove piece, is set.
+    cancelPremoveBtn.hidden = !(premove || (selectingPremove && selected));
     evalToggleBtn.textContent = showEval ? 'On' : 'Off';
     evalToggleBtn.setAttribute('aria-pressed', showEval ? 'true' : 'false');
     soundToggleBtn.textContent = soundOn ? 'On' : 'Off';
@@ -5518,8 +5622,10 @@ function showReviewView(view) {
     updateEvalBar();
 }
 
-reviewGameOpenBtn.addEventListener('click', () => {
+// Open the finished game from Play on the Review tab (Game Review).
+function openGameReview() {
     if (!isGameOver() || gameMoves.length === 0 || analyzing) return;
+    leavePlayBrowse();
     analysisFlipped = false;
     viewState = null;
     viewPly = -1;
@@ -5527,8 +5633,16 @@ reviewGameOpenBtn.addEventListener('click', () => {
     lastMove = gameMoves.length ? { from: gameMoves[gameMoves.length - 1].from, to: gameMoves[gameMoves.length - 1].to } : null;
     selected = null;
     legalForSelected = [];
-    showReviewView('game');
-});
+    selectingPremove = false;
+    premove = null;
+    note = '';
+    reviewView = 'game';
+    if (activeTab === 'review') showReviewView('game');
+    else setTab('review');
+}
+
+reviewGameOpenBtn.addEventListener('click', openGameReview);
+playReviewBtnEl.addEventListener('click', openGameReview);
 
 // Leave the game review, the editor or the analysis board and show the Review hub.
 // With force (a click on the Review tab), leave even while an analysis runs; the
