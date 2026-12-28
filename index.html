@@ -585,40 +585,150 @@ body.piece-dragging * {
 }
 
 /* ---- Game analysis card ---- */
-.analysis-summary {
-    margin: 0 0 8px;
-    font-size: 0.84rem;
+.accuracy-grid {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.accuracy-grid:empty {
+    display: none;
+}
+
+.acc-tile {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 8px 10px;
+    background: var(--panel-2);
+    border-radius: 10px;
+}
+
+.acc-name {
+    font-size: 0.72rem;
     color: var(--muted);
-    line-height: 1.5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.acc-value {
+    font-size: 1.3rem;
+    font-weight: 700;
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+}
+
+.analysis-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0 0 10px;
+    font-size: 0.8rem;
+    color: var(--muted);
+}
+
+.analysis-summary:empty {
+    display: none;
+}
+
+.count-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+.count-side {
+    flex: 0 0 42px;
+    padding-top: 1px;
+    font-size: 0.74rem;
+    color: var(--muted);
+}
+
+.count-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.count-chip {
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: rgba(255, 255, 255, 0.06);
+    white-space: nowrap;
 }
 
 .analysis-line {
-    margin: 0 0 8px;
+    margin: 0 0 10px;
     min-height: 1.2em;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
+    color: var(--text);
+    line-height: 1.5;
+}
+
+.analysis-line:empty {
+    display: none;
+}
+
+.line-label {
+    display: inline-block;
+    margin-right: 8px;
+    font-size: 0.68rem;
+    font-weight: 700;
     color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
 }
 
 .analysis-actions {
     display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+    gap: 6px;
+}
+
+.analysis-actions .tool-btn {
+    flex: 1 1 auto;
+    padding: 7px 8px;
+    font-size: 0.8rem;
+    white-space: nowrap;
 }
 
 .analysis-list {
-    max-height: 250px;
+    max-height: 260px;
     overflow-y: auto;
-    font-family: Consolas, 'Courier New', monospace;
-    font-size: 0.84rem;
-    margin-bottom: 10px;
+    margin: 0 -6px 10px;
+    padding: 0 2px;
+    font-size: 0.86rem;
+    scrollbar-width: thin;
+    scrollbar-color: #4b463f transparent;
+}
+
+.analysis-list::-webkit-scrollbar,
+.move-list::-webkit-scrollbar {
+    width: 8px;
+}
+
+.analysis-list::-webkit-scrollbar-track,
+.move-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.analysis-list::-webkit-scrollbar-thumb,
+.move-list::-webkit-scrollbar-thumb {
+    background: #4b463f;
+    border-radius: 999px;
 }
 
 .analysis-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 4px 8px;
-    padding: 4px 6px;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) auto auto;
+    align-items: center;
+    column-gap: 8px;
+    row-gap: 2px;
+    padding: 5px 6px;
     border-radius: 6px;
     cursor: pointer;
 }
@@ -633,6 +743,8 @@ body.piece-dragging * {
 }
 
 .analysis-better {
+    grid-column: 2 / -1;
+    font-size: 0.78rem;
     color: var(--accent);
     cursor: pointer;
     white-space: nowrap;
@@ -643,23 +755,31 @@ body.piece-dragging * {
 }
 
 .analysis-num {
-    width: 32px;
     color: var(--muted);
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
 }
 
 .analysis-san {
-    width: 58px;
     font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .analysis-eval {
-    width: 48px;
-    text-align: right;
     color: var(--muted);
+    font-size: 0.8rem;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
 }
 
 .analysis-label {
+    font-size: 0.76rem;
     font-weight: 700;
+    white-space: nowrap;
+    text-align: right;
 }
 
 .label-brilliant { color: #4ff5f5; }
@@ -1538,13 +1658,14 @@ body.piece-dragging * {
 
                     <div class="panel-card review-only" id="analysisCard" hidden>
                         <h2>Game analysis</h2>
-                        <p id="analysisSummary" class="analysis-summary"></p>
+                        <div id="analysisAccuracy" class="accuracy-grid"></div>
+                        <div id="analysisSummary" class="analysis-summary"></div>
                         <p id="analysisLine" class="analysis-line"></p>
                         <div id="analysisList" class="analysis-list"></div>
                         <div class="analysis-actions">
                             <button id="analysisFlipBtn" class="tool-btn" type="button">Flip board</button>
-                            <button id="analysisStartBtn" class="tool-btn" type="button">Start position</button>
-                            <button id="analysisBackBtn" class="tool-btn" type="button">Back to final position</button>
+                            <button id="analysisStartBtn" class="tool-btn" type="button" title="Go to the start position">Start</button>
+                            <button id="analysisBackBtn" class="tool-btn" type="button" title="Go to the final position">Final</button>
                         </div>
                     </div>
 
@@ -1840,6 +1961,7 @@ const evalBarEl = document.getElementById('evalBar');
 const evalFillEl = document.getElementById('evalFill');
 const evalTextEl = document.getElementById('evalText');
 const analysisCardEl = document.getElementById('analysisCard');
+const analysisAccuracyEl = document.getElementById('analysisAccuracy');
 const analysisSummaryEl = document.getElementById('analysisSummary');
 const analysisListEl = document.getElementById('analysisList');
 const analysisBackBtn = document.getElementById('analysisBackBtn');
@@ -3004,6 +3126,7 @@ function clearGameState() {
     analysisEngine = '';
     analysisFlipped = false;
     analysisListEl.innerHTML = '';
+    analysisAccuracyEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
     analysisLineEl.textContent = '';
     syncReviewCard();
@@ -4495,8 +4618,18 @@ function pvToSAN(baseState, uciMoves, maxMoves) {
 function showLiveBestLine(baseState, pv) {
     if (freeAnalysis || editorMode) return;
     if (!inReview() || analysisLine.length === 0) return;
-    const line = pvToSAN(baseState, pv, 8);
-    analysisLineEl.textContent = line ? 'Best line: ' + line : '';
+    setBestLineText(pvToSAN(baseState, pv, 8));
+}
+
+// Show the engine line with a small label in front.
+function setBestLineText(line) {
+    analysisLineEl.innerHTML = '';
+    if (!line) return;
+    const label = document.createElement('span');
+    label.className = 'line-label';
+    label.textContent = 'Best line';
+    analysisLineEl.appendChild(label);
+    analysisLineEl.appendChild(document.createTextNode(line));
 }
 
 // Ask the engine for the computer's move at a strong level. Resolves with { bestmove }.
@@ -5017,7 +5150,8 @@ analyzeBtn.addEventListener('click', () => {
     setTab('review');
     syncReviewCard();
     analysisListEl.innerHTML = '';
-    analysisSummaryEl.textContent = 'Analyzing with Stockfish (depth ' + depth + ')...';
+    analysisAccuracyEl.innerHTML = '';
+    analysisSummaryEl.textContent = 'Analyzing...';
     render();
     updateButtons();
     const finish = () => {
@@ -5051,7 +5185,7 @@ analyzeBtn.addEventListener('click', () => {
             moves,
             (done, total) => {
                 if (token !== analysisToken) return;
-                analysisSummaryEl.textContent = `Analyzing with Stockfish (depth ${depth})... position ${Math.min(done + 1, total)} of ${total}.`;
+                analysisSummaryEl.textContent = `Analyzing... ${Math.min(done + 1, total)} / ${total}`;
             },
             () => token !== analysisToken,
             depth
@@ -5135,28 +5269,60 @@ function renderAnalysis() {
         div.addEventListener('click', () => showAnalysisPosition(index + 1));
         analysisListEl.appendChild(div);
     });
-    const part = side => {
-        const c = counts[side];
-        const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-        return `${colorName(side)}: ${plural(c.brilliant, 'brilliant move', 'brilliant moves')}, ` +
-            `${plural(c.blunder, 'blunder', 'blunders')}, ` +
-            `${plural(c.miss, 'miss', 'misses')}, ` +
-            `${plural(c.mistake, 'mistake', 'mistakes')}, ` +
-            `${plural(c.inaccuracy, 'inaccuracy', 'inaccuracies')}, ` +
-            `${plural(c.book, 'book move', 'book moves')}`;
-    };
     const playerName = side => {
         if (mode === 'pvc') return side === playerColor ? 'Player' : `Computer (${computerLevel.rating})`;
         return colorName(side);
     };
-    let accuracyText = '';
+    // Accuracy tiles: one big percent for each side.
+    analysisAccuracyEl.innerHTML = '';
     if (analysisAccuracy) {
-        const accuracyParts = [];
-        if (analysisAccuracy.w !== null) accuracyParts.push(`${playerName('w')} accuracy: ${analysisAccuracy.w.toFixed(1)}%`);
-        if (analysisAccuracy.b !== null) accuracyParts.push(`${playerName('b')} accuracy: ${analysisAccuracy.b.toFixed(1)}%`);
-        if (accuracyParts.length > 0) accuracyText = accuracyParts.join('. ') + '. ';
+        for (const side of ['w', 'b']) {
+            const value = analysisAccuracy[side];
+            if (value === null || value === undefined) continue;
+            const tile = document.createElement('div');
+            tile.className = 'acc-tile';
+            const name = document.createElement('span');
+            name.className = 'acc-name';
+            name.textContent = playerName(side);
+            const pct = document.createElement('span');
+            pct.className = 'acc-value';
+            pct.textContent = value.toFixed(1) + '%';
+            tile.appendChild(name);
+            tile.appendChild(pct);
+            analysisAccuracyEl.appendChild(tile);
+        }
     }
-    analysisSummaryEl.textContent = accuracyText + part('w') + '. ' + part('b') + '. ' + (analysisEngine ? 'Analyzed with ' + analysisEngine + '. ' : '') + 'Click a move to see that position.';
+    // Small colored chips for the moves that matter. Sides with no chips get no row.
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    analysisSummaryEl.innerHTML = '';
+    for (const side of ['w', 'b']) {
+        const c = counts[side];
+        const chips = [
+            [c.brilliant, 'brilliant', 'Brilliant', 'Brilliant'],
+            [c.book, 'book', 'Book move', 'Book moves'],
+            [c.inaccuracy, 'inaccuracy', 'Inaccuracy', 'Inaccuracies'],
+            [c.mistake, 'mistake', 'Mistake', 'Mistakes'],
+            [c.miss, 'miss', 'Miss', 'Misses'],
+            [c.blunder, 'blunder', 'Blunder', 'Blunders']
+        ].filter(item => item[0] > 0);
+        if (chips.length === 0) continue;
+        const row = document.createElement('div');
+        row.className = 'count-row';
+        const name = document.createElement('span');
+        name.className = 'count-side';
+        name.textContent = playerName(side);
+        const list = document.createElement('span');
+        list.className = 'count-chips';
+        for (const [n, key, one, many] of chips) {
+            const chip = document.createElement('span');
+            chip.className = 'count-chip label-' + key;
+            chip.textContent = plural(n, one, many);
+            list.appendChild(chip);
+        }
+        row.appendChild(name);
+        row.appendChild(list);
+        analysisSummaryEl.appendChild(row);
+    }
 }
 
 analysisFlipBtn.addEventListener('click', () => {
@@ -5198,8 +5364,7 @@ function updateBestLineText() {
     }
     if (analysisLine.length > 0) return; // the live eval bar updates it
     const ply = viewState ? viewPly : gameMoves.length;
-    const line = analysisLines[ply];
-    analysisLineEl.textContent = line ? 'Best line: ' + line : '';
+    setBestLineText(analysisLines[ply] || '');
 }
 
 // Replay the game up to `plies` moves and show that position on the board.
