@@ -3361,7 +3361,7 @@ const reviewNavLabelEl = document.getElementById('reviewNavLabel');
 const engineLinesEls = Array.from(document.querySelectorAll('.engine-lines'));
 const engineLineLists = Array.from(document.querySelectorAll('.engine-line-list'));
 const engineDepths = Array.from(document.querySelectorAll('.engine-depth'));
-const ENGINE_LINES = 3;          // top engine moves shown for a reviewed position
+const ENGINE_LINES = 5;          // top engine moves shown for a reviewed position
 const ENGINE_LINES_MOVES = 12;   // moves shown in each engine line
 let engineLinesKey = '';
 const openingNameEl = document.getElementById('openingName');
@@ -6830,10 +6830,17 @@ function pvToSAN(baseState, uciMoves, maxMoves) {
 function showLiveEngineLines(job) {
     if (!job.state || !job.lines) return;
     const lines = [];
+    const seenFirst = new Set();
     for (const l of job.lines) {
+        if (lines.length >= ENGINE_LINES) break;
         if (!l || !l.pv || l.pv.length === 0) continue;
+        // Only one line for each starting move.
+        const firstUci = l.pv[0] || l.move;
+        if (!firstUci || seenFirst.has(firstUci)) continue;
         const san = pvToSAN(job.state, l.pv, ENGINE_LINES_MOVES);
-        if (san) lines.push({ white: l.white, san });
+        if (!san) continue;
+        seenFirst.add(firstUci);
+        lines.push({ white: l.white, san });
     }
     if (lines.length === 0) return;
     const key = lines.map(l => formatEval(l.white) + '|' + l.san).join('/') + '|' + job.shownDepth;
@@ -6843,9 +6850,10 @@ function showLiveEngineLines(job) {
 }
 
 function renderEngineLines(lines, depth) {
+    const shown = lines.slice(0, ENGINE_LINES);
     for (const list of engineLineLists) {
         list.innerHTML = '';
-        lines.forEach((line, i) => {
+        shown.forEach((line, i) => {
             const row = document.createElement('div');
             row.className = 'engine-line' + (i === 0 ? ' top' : '');
             const ev = document.createElement('span');
@@ -6920,6 +6928,9 @@ function requestStockfish(shown) {
     const cacheKey = barCacheKey(fen);
     const saved = withLines ? barCache.get(cacheKey) : null;
     const seeded = saved && Array.isArray(saved.lines) && saved.lines.some(l => l && l.pv && l.pv.length);
+    // More MultiPV lines than legal moves adds nothing.
+    const legalCount = withLines ? legalMoves(shown).length : 1;
+    const multiPv = withLines ? Math.max(1, Math.min(ENGINE_LINES, legalCount)) : 1;
     const job = {
         fen,
         turn: shown.turn,
@@ -6927,7 +6938,7 @@ function requestStockfish(shown) {
         infinite: withLines,
         mode: 'bar',
         skill: 20,
-        multipv: withLines ? ENGINE_LINES : 1,
+        multipv: multiPv,
         lines: seeded ? saved.lines.map(l => (l && l.pv ? { depth: l.depth, white: l.white, move: l.move, pv: l.pv.slice() } : null)) : [],
         shownDepth: seeded ? saved.depth : 0,
         lastWhite: seeded ? saved.white : 0,
