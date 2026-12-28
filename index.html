@@ -6816,9 +6816,9 @@ function doubleCheckFromOneMove(board, turn) {
 
 // Check that a position is legal. Piece counts are not checked: the position
 // only has to obey the rules (one king per side, kings not next to each other,
-// no pawn on the first or last rank, and the side that just moved not in
-// check), not be reachable in a game. Returns a short reason when it is not
-// legal, or null when it is legal.
+// no pawn on its promotion rank, and the side that just moved not in check),
+// not be reachable in a game. Returns a short reason when it is not legal, or
+// null when it is legal.
 function positionLegalityError(board, turn) {
     let whiteKing = null;
     let blackKing = null;
@@ -6830,7 +6830,11 @@ function positionLegalityError(board, turn) {
             if (!ch) continue;
             const type = ch.toLowerCase();
             const color = ch === ch.toUpperCase() ? 'w' : 'b';
-            if (type === 'p' && (r === 0 || r === 7)) return 'A pawn is on the first or last rank.';
+            // A pawn cannot stand on the rank where it promotes. A pawn on
+            // its own first rank is allowed (for example in Horde chess).
+            if (type === 'p' && ((color === 'w' && r === 0) || (color === 'b' && r === 7))) {
+                return (color === 'w' ? 'A white' : 'A black') + ' pawn is on its promotion rank.';
+            }
             if (type === 'k') {
                 if (color === 'w') { whiteKings++; whiteKing = { r, c }; }
                 else { blackKings++; blackKing = { r, c }; }
