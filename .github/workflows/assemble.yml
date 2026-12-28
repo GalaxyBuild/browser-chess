@@ -1,0 +1,30 @@
+name: assemble
+on:
+  push:
+    paths:
+      - '.push.go'
+permissions:
+  contents: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "872f95bfeb8418258d6f41b8377fdaf72bd0d7bc90ff4ec57a764f6075785666"
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "94de8ff7061e24bd748e284db9f6d8296230f97a"
+          test "$(git hash-object chess.js)" = "475336bb8b5df7aa58e22acc1dc0da409d7f7996"
+          test "$(git hash-object test.js)" = "e7649edcea92498508e3ecf9a11a4337b15e8f85"
+          test "$(git hash-object README.md)" = "1c90c90c3e0a3abe58a4797e99242efab7f41f6d"
+          git add index.html chess.js test.js README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Make Brilliant require a new, real sacrifice offer"
+          git push
