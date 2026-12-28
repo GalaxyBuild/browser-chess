@@ -1,0 +1,29 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Assemble and push
+        run: |
+          set -euo pipefail
+          cat .push.b64.* > payload.b64
+          base64 -d payload.b64 | gunzip > apply.patch
+          test "$(sha256sum apply.patch | cut -d' ' -f1)" = "7a3933b7d5b7e995b5632e934652db6944daa7fcaee8df7b74855ce02c500178"
+          git apply --index apply.patch
+          test "$(git hash-object index.html)" = "43e135c3f797275239c84360c82e56be4bb41c6e"
+          test "$(git hash-object README.md)" = "709efd8efc28323162b8768411b55b066192ac7e"
+          git add index.html README.md
+          git rm -q .github/workflows/assemble.yml .push.go .push.b64.*
+          git config user.name "GalaxyBuild"
+          git config user.email "wriddhinandan@gmail.com"
+          git commit -m "Add first-move countdown before clocks start"
+          git push origin HEAD:main
