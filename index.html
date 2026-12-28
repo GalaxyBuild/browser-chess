@@ -1059,6 +1059,76 @@ body.piece-dragging * {
 .label-miss { color: #f08a68; }
 .label-blunder { color: #e57373; }
 
+/* Little classification tag on the piece that moved (top right of its square). */
+.move-tags {
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    pointer-events: none;
+}
+
+.move-tag {
+    position: absolute;
+    width: 12.5%;
+    height: 12.5%;
+}
+
+.move-tag-badge {
+    position: absolute;
+    top: 2%;
+    right: 2%;
+    width: 21px;
+    height: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    border: 2px solid rgba(15, 15, 15, 0.5);
+    background: #555;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+
+.move-tag.label-brilliant .move-tag-badge { background: #1fb8ad; color: #062623; }
+.move-tag.label-great .move-tag-badge { background: #4c8dff; color: #fff; }
+.move-tag.label-best .move-tag-badge { background: #6ba539; color: #fff; }
+.move-tag.label-excellent .move-tag-badge { background: #5aa86f; color: #fff; }
+.move-tag.label-good .move-tag-badge { background: #7aa85a; color: #fff; }
+.move-tag.label-book .move-tag-badge { background: #c9853e; color: #fff; }
+.move-tag.label-tricky .move-tag-badge { background: #9b6bbf; color: #fff; }
+.move-tag.label-inaccuracy .move-tag-badge { background: #e0b33a; color: #2b2100; }
+.move-tag.label-mistake .move-tag-badge { background: #e78632; color: #fff; }
+.move-tag.label-miss .move-tag-badge { background: #d9663d; color: #fff; }
+.move-tag.label-blunder .move-tag-badge { background: #d64a4a; color: #fff; }
+
+.dgt-toggles,
+.dgt-live-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+.dgt-toggles {
+    width: 100%;
+    margin-top: 2px;
+}
+
+.dgt-toggles .tool-btn,
+.dgt-live-toggles .tool-btn {
+    padding: 5px 9px;
+    min-height: 0;
+    font-size: 0.78rem;
+}
+
+.dgt-toggle[aria-pressed="true"] {
+    border-color: var(--accent);
+}
+
 /* ---- Home ---- */
 .home-hero {
     display: flex;
@@ -2795,6 +2865,11 @@ body.piece-dragging * {
                         <h3>DGT Board</h3>
                         <p>Connect a DGT electronic board by USB, or a Bluetooth board paired as a serial port, to show its live position on the board.</p>
                         <button id="dgtConnectBtn" class="tool-btn" type="button">Connect DGT board</button>
+                        <div class="dgt-toggles" role="group" aria-label="DGT board display">
+                            <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="eval" aria-pressed="true">Eval bar: On</button>
+                            <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="lines" aria-pressed="true">Stockfish lines: On</button>
+                            <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="labels" aria-pressed="true">Move labels: On</button>
+                        </div>
                         <p id="dgtNote" class="empty-text" hidden></p>
                     </div>
                 </div>
@@ -2838,6 +2913,11 @@ body.piece-dragging * {
                 <button id="freeResetBtn" class="tool-btn" type="button">Reset board</button>
                 <button id="freeClearSquaresBtn" class="tool-btn" type="button" title="Clear the square highlights on this position" disabled>Clear square highlight</button>
                 <button id="freeClearArrowsBtn" class="tool-btn" type="button" title="Clear the arrows on this position" disabled>Clear arrows</button>
+                <span id="dgtLiveToggles" class="dgt-live-toggles" hidden>
+                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="eval" aria-pressed="true">Eval bar: On</button>
+                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="lines" aria-pressed="true">Stockfish lines: On</button>
+                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="labels" aria-pressed="true">Move labels: On</button>
+                </span>
                 <button id="analysisBoardBackBtn" class="tool-btn bar-end" type="button">Back to Review</button>
             </div>
         </section>
@@ -2922,7 +3002,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: with a clock, the first move gets 15 seconds by default before the clocks start; change this in the First move (sec) field. If the first move is not made in that time, that side loses on time. After the first move, if a clock reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. On the Review tab, Connect DGT board links a DGT board by USB, or a Bluetooth board paired as a serial port, to show its live position on the analysis board. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: with a clock, the first move gets 15 seconds by default before the clocks start; change this in the First move (sec) field. If the first move is not made in that time, that side loses on time. After the first move, if a clock reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. On the Review tab, Connect DGT board links a DGT board by USB, or a Bluetooth board paired as a serial port, to show its live position on the analysis board. In the DGT Board section, Eval bar, Stockfish lines and Move labels turn the evaluation bar, the Stockfish lines and the move classification tags on or off; the same buttons show on the live board. In the Game review and on the DGT live board, a small colored tag with a symbol shows the classification on the piece that moved. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -3384,6 +3464,23 @@ let resultPopupShown = false;  // true after the result popup opened for this ga
 let computerOfferedDraw = false; // true after the computer offers a draw this game
 let drawOfferTimer = null;
 let showEval = true;
+let dgtShowEval = true;       // DGT live board: show the evaluation bar
+let dgtShowLines = true;      // DGT live board: show the Stockfish lines
+let dgtShowLabels = true;     // DGT live board: show classification tags on moved pieces
+let dgtConnected = false;     // true while a DGT board is connected (see the DGT section)
+const MOVE_TAG_META = {
+    brilliant: { glyph: '!!', name: 'Brilliant' },
+    great: { glyph: '!', name: 'Great' },
+    best: { glyph: '★', name: 'Best' },
+    excellent: { glyph: '✓', name: 'Excellent' },
+    good: { glyph: '✓', name: 'Good' },
+    book: { glyph: '📖', name: 'Book' },
+    tricky: { glyph: '↯', name: 'Tricky' },
+    inaccuracy: { glyph: '?!', name: 'Inaccuracy' },
+    mistake: { glyph: '?', name: 'Mistake' },
+    miss: { glyph: '✗', name: 'Miss' },
+    blunder: { glyph: '??', name: 'Blunder' }
+};
 let evalKey = null;           // position key of the current evaluation job
 let evalToken = 0;            // guards against a stale evaluation step
 let evalTimer = null;
@@ -3459,6 +3556,8 @@ const firstMoveRowEl = document.getElementById('firstMoveRow');
 const firstMoveInputEl = document.getElementById('firstMoveSec');
 const firstMoveBarEl = document.getElementById('firstMoveBar');
 const firstMoveTextEl = document.getElementById('firstMoveText');
+const dgtLiveTogglesEl = document.getElementById('dgtLiveToggles');
+const dgtToggleBtns = Array.from(document.querySelectorAll('.dgt-toggle'));
 const clockBarEl = document.getElementById('clockBar');
 const clockEls = { w: document.getElementById('clockWhite'), b: document.getElementById('clockBlack') };
 const clockTimeEls = { w: document.getElementById('clockWhiteTime'), b: document.getElementById('clockBlackTime') };
@@ -3623,7 +3722,7 @@ function syncReviewCard() {
     freeMovesCardEl.hidden = !review || !freeAnalysis;
     // The Stockfish lines card: shown when a game review or the analysis board runs.
     reviewEngineCardEl.hidden = !review || editorMode || reviewView === 'hub' || reviewView === 'editor'
-        || !(freeAnalysis || hasAnalysis);
+        || !(freeAnalysis || hasAnalysis) || (dgtLiveDisplay() && !dgtShowLines);
     updateReviewNav();
     fitReviewBoard();
 }
@@ -3707,6 +3806,7 @@ function updateTabUi() {
     reviewBarEl.hidden = reviewView !== 'game';
     editorBarEl.hidden = reviewView !== 'editor';
     analysisBoardBarEl.hidden = reviewView !== 'free';
+    if (dgtLiveTogglesEl) dgtLiveTogglesEl.hidden = !dgtLiveDisplay();
     syncReviewCard();
     updateHomeButton();
     fitPlayBoard();
@@ -3748,6 +3848,8 @@ function render() {
     markerLayer.className = 'board-markers';
     const pieceLayer = document.createElement('div');
     pieceLayer.className = 'board-pieces';
+    const tagLayer = document.createElement('div');
+    tagLayer.className = 'move-tags';
     const highlightLayer = document.createElement('div');
     highlightLayer.className = 'board-highlights';
     const arrowLayer = document.createElementNS(SVG_NS, 'svg');
@@ -3851,10 +3953,32 @@ function render() {
         }
     }
 
+    // Classification tag on the piece that made the move shown now.
+    const moveTag = currentMoveTag();
+    if (moveTag) {
+        const tagKey = String(moveTag.label || '').toLowerCase();
+        const meta = MOVE_TAG_META[tagKey];
+        if (meta) {
+            const pos = viewPos(moveTag.r, moveTag.c, flipped);
+            const wrap = document.createElement('div');
+            wrap.className = 'move-tag label-' + tagKey;
+            wrap.style.left = (pos.vc * 12.5) + '%';
+            wrap.style.top = (pos.vr * 12.5) + '%';
+            wrap.title = meta.name;
+            wrap.setAttribute('role', 'img');
+            wrap.setAttribute('aria-label', meta.name + ' move');
+            const badge = document.createElement('span');
+            badge.className = 'move-tag-badge';
+            badge.textContent = meta.glyph;
+            wrap.appendChild(badge);
+            tagLayer.appendChild(wrap);
+        }
+    }
     boardEl.appendChild(squareLayer);
     boardEl.appendChild(highlightLayer);
     boardEl.appendChild(markerLayer);
     boardEl.appendChild(pieceLayer);
+    boardEl.appendChild(tagLayer);
     boardEl.appendChild(arrowLayer);
     markerLayerEl = markerLayer;
     highlightLayerEl = highlightLayer;
@@ -3873,6 +3997,32 @@ function render() {
     updateEvalBar();
     updateButtons();
     updateReviewNav();
+}
+
+// Classification tag to show now: the label of the reviewed move in the Game
+// Review, or the label of the current move in the DGT live display. Returns
+// { label, r, c } for the destination square, or null for no tag.
+function currentMoveTag() {
+    if (activeTab !== 'review') return null;
+    if (freeAnalysis) {
+        if (!dgtConnected || !dgtShowLabels) return null;
+        if (!freeCurrent || !freeCurrent.parent || !freeCurrent.dgtLabel || !lastMove || !lastMove.to) return null;
+        const mv = freeCurrent.move;
+        if (mv && lastMove.to && (lastMove.to.r !== mv.to.r || lastMove.to.c !== mv.to.c)) return null;
+        return { label: freeCurrent.dgtLabel, r: lastMove.to.r, c: lastMove.to.c };
+    }
+    if (editorMode || reviewView !== 'game' || !analysisRows.length || analysisLine.length > 0) return null;
+    let idx = -1;
+    if (viewState) {
+        if (viewPly <= 0) return null;
+        idx = Math.min(viewPly, gameMoves.length) - 1;
+    } else if (isGameOver() && gameMoves.length > 0) {
+        idx = gameMoves.length - 1;
+    }
+    if (idx < 0 || !analysisRows[idx]) return null;
+    const mv = gameMoves[idx];
+    if (!mv || !mv.to) return null;
+    return { label: analysisRows[idx].label, r: mv.to.r, c: mv.to.c };
 }
 
 // Draw the move markers for the selected piece on the marker layer.
@@ -6193,6 +6343,9 @@ function loadSettings() {
     try { data = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); } catch (err) { data = null; }
     if (data && typeof data === 'object') {
         if (typeof data.eval === 'boolean') showEval = data.eval;
+        if (typeof data.dgtEval === 'boolean') dgtShowEval = data.dgtEval;
+        if (typeof data.dgtLines === 'boolean') dgtShowLines = data.dgtLines;
+        if (typeof data.dgtLabels === 'boolean') dgtShowLabels = data.dgtLabels;
         if (typeof data.sound === 'boolean') soundOn = data.sound;
         if (data.depth !== undefined) applyDepth(data.depth, false);
         if (typeof data.board === 'string') applyBoardTheme(data.board);
@@ -6206,6 +6359,9 @@ function saveSettings() {
     try {
         localStorage.setItem(SETTINGS_KEY, JSON.stringify({
             eval: showEval,
+            dgtEval: dgtShowEval,
+            dgtLines: dgtShowLines,
+            dgtLabels: dgtShowLabels,
             sound: soundOn,
             depth: parseInt(analysisDepthSelect.value, 10) || 14,
             board: boardThemeId,
@@ -7269,9 +7425,52 @@ screenshotCard.addEventListener('drop', (e) => {
 // has all 64 squares; after that each changed square arrives as a field update.
 const { Decoder: DgtDecoder, Position: DgtPosition } = DgtProtocol;
 const DGT_SETTLE_MS = 450;
+// True while the live board on screen is the DGT analysis board.
+function dgtLiveDisplay() {
+    return dgtConnected && activeTab === 'review' && freeAnalysis && reviewView === 'free';
+}
+
+// True when the page wants an engine search for the board shown now.
+function engineDisplayRequested() {
+    if (sfAnalyzing) return false;
+    const live = dgtLiveDisplay();
+    return live ? (dgtShowEval || dgtShowLines) : showEval;
+}
+
+function updateDgtTogglesUi() {
+    for (const btn of dgtToggleBtns) {
+        const kind = btn.dataset.dgtToggle;
+        const label = kind === 'eval' ? 'Eval bar' : (kind === 'lines' ? 'Stockfish lines' : 'Move labels');
+        const on = kind === 'eval' ? dgtShowEval : (kind === 'lines' ? dgtShowLines : dgtShowLabels);
+        btn.textContent = label + ': ' + (on ? 'On' : 'Off');
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+}
+
+function toggleDgtDisplay(kind) {
+    if (kind === 'eval') dgtShowEval = !dgtShowEval;
+    else if (kind === 'lines') dgtShowLines = !dgtShowLines;
+    else if (kind === 'labels') dgtShowLabels = !dgtShowLabels;
+    else return;
+    saveSettings();
+    updateDgtTogglesUi();
+    if (kind === 'labels') {
+        render();
+        return;
+    }
+    engineLinesKey = '';
+    syncReviewCard();
+    evalKey = null;
+    if (activeTab === 'review') updateEvalBar();
+}
+
+for (const btn of dgtToggleBtns) {
+    btn.addEventListener('click', () => toggleDgtDisplay(btn.dataset.dgtToggle));
+}
+updateDgtTogglesUi();
+
 let dgtPort = null;
 let dgtReader = null;
-let dgtConnected = false;
 let dgtConnecting = false;
 let dgtDecoder = null;
 let dgtPosition = null;
@@ -7290,6 +7489,7 @@ function setDgtNote(text) {
 
 function updateDgtUi() {
     if (!dgtConnectBtn) return;
+    if (dgtLiveTogglesEl) dgtLiveTogglesEl.hidden = !dgtLiveDisplay();
     if (!dgtSupported()) {
         dgtConnectBtn.disabled = true;
         dgtConnectBtn.textContent = 'Not supported';
@@ -7381,13 +7581,101 @@ function applyDgtBoard() {
         if (dgtBoardsEqual(dgtCharsFromBoard(next.board), board)) { match = mv; break; }
     }
     if (match) {
+        const beforeState = currentState;
         goToFreeNode(baseNode);
         playAnalysisMove(match);
         dgtLastNode = freeCurrent;
+        scheduleDgtClassify(dgtLastNode, beforeState, match, freeStateFor(dgtLastNode));
         setDgtNote('Live from DGT board. ' + (viewState.turn === 'w' ? 'White' : 'Black') + ' to move (use the Side to move button if this is wrong).');
         return;
     }
     dgtOpenBoard(board);
+}
+
+// ---- DGT move classification ----
+// Each move from the DGT board gets a label (Best, Book, Mistake, ...). The
+// engine looks at the position before and after the move. A built-in search is
+// used when Stockfish cannot run. The label shows as a tag on the moved piece.
+const DGT_CLASSIFY_DEPTH = 10;
+let dgtClassifyChain = Promise.resolve();
+let dgtClassifySeq = 0;
+
+function scheduleDgtClassify(node, beforeState, move, afterState) {
+    if (!node) return;
+    const seq = ++dgtClassifySeq;
+    const startState = snapshotState(beforeState);
+    const endState = snapshotState(afterState);
+    dgtClassifyChain = dgtClassifyChain.then(async () => {
+        const legal = legalMoves(startState);
+        const legalMove = legal.find(m => sameMove(m, move));
+        if (!legalMove) return;
+        const mover = startState.turn;
+        const inBook = isBookMove(freePath(node).map(n => n.san));
+        const sacrifice = sacrificeOffer(startState, legalMove);
+        let beforeForMover = 0;
+        let afterForMover = 0;
+        let wasBest = false;
+        let secondBest;
+        let usedEngine = false;
+        if (stockfish || (!sfFailed && startStockfish())) {
+            try {
+                stopStockfish();
+                const rb = await sfEval(toFEN(startState), startState.turn, DGT_CLASSIFY_DEPTH, null, { multipv: 2 });
+                if (rb && typeof rb.white === 'number') {
+                    beforeForMover = mover === 'w' ? rb.white : -rb.white;
+                    wasBest = !!rb.bestmove && rb.bestmove === uciOf(legalMove);
+                    if (Array.isArray(rb.lines)) {
+                        const playedUci = uciOf(legalMove);
+                        for (const l of rb.lines) {
+                            if (!l || !l.move || l.move === playedUci || typeof l.white !== 'number') continue;
+                            const value = mover === 'w' ? l.white : -l.white;
+                            if (secondBest === undefined || value > secondBest) secondBest = value;
+                        }
+                    }
+                    const nextMoves = legalMoves(endState);
+                    if (nextMoves.length === 0) {
+                        afterForMover = isKingInCheck(endState.board, endState.turn) ? MATE_SCORE : 0;
+                        usedEngine = true;
+                    } else {
+                        const ra = await sfEval(toFEN(endState), endState.turn, DGT_CLASSIFY_DEPTH);
+                        if (ra && typeof ra.white === 'number') {
+                            afterForMover = mover === 'w' ? ra.white : -ra.white;
+                            usedEngine = true;
+                        }
+                    }
+                }
+            } catch (err) {
+                usedEngine = false;
+            }
+        }
+        if (!usedEngine) {
+            const level = { depth: 3, time: 450 };
+            const rb = searchBestMove(startState, level, legal);
+            beforeForMover = rb.score;
+            wasBest = !!rb.move && sameMove(rb.move, legalMove);
+            const nextMoves = legalMoves(endState);
+            if (nextMoves.length === 0) {
+                afterForMover = isKingInCheck(endState.board, endState.turn) ? MATE_SCORE : 0;
+            } else {
+                const ra = searchBestMove(endState, level, nextMoves);
+                afterForMover = -ra.score;
+            }
+        }
+        let loss = beforeForMover - afterForMover;
+        if (!isFinite(loss) || loss < 0) loss = 0;
+        if (loss > MATE_SCORE) loss = MATE_SCORE;
+        const label = moveLabel(loss, wasBest, inBook, {
+            before: beforeForMover, after: afterForMover, sacrifice, secondBest
+        });
+        node.dgtLabel = label;
+        if (freeCurrent === node && dgtConnected) render();
+    }).catch(() => {}).then(() => {
+        if (seq === dgtClassifySeq && freeCurrent === node && dgtConnected && freeAnalysis) {
+            evalKey = null;
+            engineLinesKey = '';
+            if (activeTab === 'review') updateEvalBar();
+        }
+    });
 }
 
 function scheduleDgtSettle() {
@@ -7667,7 +7955,7 @@ function restartStockfish() {
         sfFail();
         return;
     }
-    if (showEval && !sfAnalyzing) updateEvalBar();
+    if (engineDisplayRequested()) updateEvalBar();
 }
 
 // The engine stopped or could not start. Fail the waiting jobs and use the built-in search.
@@ -7690,7 +7978,7 @@ function sfFail() {
     for (const job of queue) if (job.fail) job.fail(error);
     evalRunning = false;
     evalDone = false;
-    if (showEval && !sfAnalyzing) updateEvalBar();
+    if (engineDisplayRequested()) updateEvalBar();
 }
 
 function onStockfishLine(line) {
@@ -7851,7 +8139,7 @@ function pvToSAN(baseState, uciMoves, maxMoves) {
 // Live Stockfish lines for the position on the board: the top moves found so
 // far, with their evaluation. They update as the search goes deeper.
 function showLiveEngineLines(job) {
-    if (!job.state || !job.lines) return;
+    if (!job.state || !job.lines || !engineLinesAllowed()) return;
     const lines = [];
     const seenFirst = new Set();
     for (const l of job.lines) {
@@ -7870,6 +8158,10 @@ function showLiveEngineLines(job) {
     if (key === engineLinesKey) return;
     engineLinesKey = key;
     renderEngineLines(lines, job.shownDepth);
+}
+
+function engineLinesAllowed() {
+    return dgtLiveDisplay() ? dgtShowLines : showEval;
 }
 
 function renderEngineLines(lines, depth) {
@@ -7892,7 +8184,7 @@ function renderEngineLines(lines, depth) {
         });
     }
     for (const el of engineDepths) el.textContent = depth > 0 ? 'depth ' + depth : '';
-    for (const el of engineLinesEls) el.hidden = false;
+    for (const el of engineLinesEls) el.hidden = !engineLinesAllowed();
     if (activeTab === 'review') fitReviewBoard();
 }
 
@@ -7901,7 +8193,7 @@ function clearEngineLines(searching) {
     engineLinesKey = '';
     for (const list of engineLineLists) list.innerHTML = '';
     for (const el of engineDepths) el.textContent = searching ? 'thinking...' : '';
-    for (const el of engineLinesEls) el.hidden = !searching;
+    for (const el of engineLinesEls) el.hidden = !(searching && engineLinesAllowed());
     if (activeTab === 'review') fitReviewBoard();
 }
 
@@ -8121,8 +8413,15 @@ function startEval(shown) {
 // and the bar moves as soon as the engine finds a deeper answer. The search also runs
 // while the computer is thinking.
 function updateEvalBar() {
-    evalBarEl.hidden = !showEval;
-    if (!showEval) {
+    const dgtLive = dgtLiveDisplay();
+    const wantEval = dgtLive ? dgtShowEval : showEval;
+    const wantLines = dgtLive ? dgtShowLines : showEval;
+    evalBarEl.hidden = !wantEval;
+    if (!wantLines) {
+        engineLinesKey = '';
+        for (const el of engineLinesEls) el.hidden = true;
+    }
+    if (!wantEval && !wantLines) {
         pauseEval();
         stopStockfish();
         evalKey = null;
@@ -8487,6 +8786,7 @@ analyzeBtn.addEventListener('click', () => {
                 renderHistory();
             }
         }
+        render();
         renderAnalysis();
         updateEvalBar();
         updateButtons();
@@ -8721,7 +9021,7 @@ function playAnalysisMove(move) {
         let node = parent.children.find(ch => sameMove(ch.move, copy));
         if (!node) {
             const san = toSAN(snapshotState(viewState), legalMove, legal);
-            node = { id: ++freeNodes, move: copy, san, parent, children: [], ply: parent.ply + 1 };
+            node = { id: ++freeNodes, move: copy, san, parent, children: [], ply: parent.ply + 1, dgtLabel: null };
             parent.children.push(node);
         }
         goToFreeNode(node);
@@ -9131,6 +9431,7 @@ window.addEventListener('popstate', () => {
 buildThemeChoices();
 buildHomeBoard();
 loadSettings();
+updateDgtTogglesUi();
 renderHistory();
 if (!restoreSavedGame()) render();
 setTab(tabFromHash(), { fromHash: true });
