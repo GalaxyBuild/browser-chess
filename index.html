@@ -553,8 +553,8 @@ body.piece-dragging .square.selected {
 
 .piece .piece-icon {
     flex: 0 0 auto;
-    width: 104%;
-    height: 104%;
+    width: 100%;
+    height: 100%;
 }
 
 .piece.movable {
@@ -2906,6 +2906,42 @@ const PIECE_VARIANTS = {
     forest: { white: 'url(#pc-grad-forest-w)', black: 'url(#pc-grad-forest-b)', inner: '#cbd8c5', outline: '#1c2f20', strokeWidth: 1.5 },
     coral: { white: 'url(#pc-grad-coral-w)', black: 'url(#pc-grad-coral-b)', inner: '#f0c9b8', outline: '#4a241e', strokeWidth: 1.5 }
 };
+
+// Give every piece shape the same size in its square, for all piece sets. Each
+// symbol gets a viewBox that fits its drawing to a target height and puts the
+// bottom of the piece on the same line. The Classic shapes already look right;
+// this scales the other base sets to match them.
+const PIECE_FIT_HEIGHT = { k: 0.78, q: 0.78, b: 0.77, n: 0.74, r: 0.70, p: 0.70 };
+(function normalizePieceSymbols() {
+    const sprite = document.querySelector('.piece-sprite');
+    if (!sprite) return;
+    const probe = document.createElementNS(SVG_NS, 'svg');
+    probe.setAttribute('width', '100');
+    probe.setAttribute('height', '100');
+    probe.style.cssText = 'position:fixed;left:-2000px;top:0;opacity:0.01;pointer-events:none';
+    document.body.appendChild(probe);
+    for (const sym of sprite.querySelectorAll('symbol')) {
+        const parts = (sym.id || '').split('-');
+        const type = parts[parts.length - 1];
+        const targetH = PIECE_FIT_HEIGHT[type];
+        if (!targetH) continue;
+        probe.textContent = '';
+        const g = document.createElementNS(SVG_NS, 'g');
+        for (const child of sym.childNodes) g.appendChild(child.cloneNode(true));
+        probe.appendChild(g);
+        let bb;
+        try { bb = g.getBBox(); } catch (err) { continue; }
+        if (!bb || !bb.height) continue;
+        // Square viewBox: the drawing height is targetH of the square.
+        const side = bb.height / targetH;
+        const cx = bb.x + bb.width / 2;
+        const bottom = bb.y + bb.height;
+        const x = cx - side / 2;
+        const y = bottom - side * 0.89;
+        sym.setAttribute('viewBox', [x, y, side, side].map(v => Number(v.toFixed(3))).join(' '));
+    }
+    probe.remove();
+})();
 (function buildPieceVariants() {
     const sprite = document.querySelector('.piece-sprite');
     if (!sprite) return;
