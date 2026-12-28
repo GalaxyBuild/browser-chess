@@ -669,6 +669,10 @@ body.piece-dragging * {
     border-radius: 10px;
 }
 
+#analysisBoardCard .engine-lines {
+    margin: 10px 0 0;
+}
+
 .engine-head {
     display: flex;
     align-items: baseline;
@@ -1950,7 +1954,11 @@ body.piece-dragging * {
 
                     <div class="panel-card review-only" id="analysisBoardCard" hidden>
                         <h2>Analysis board</h2>
-                        <p class="empty-text">Move the pieces for either side to try out a line. The evaluation bar follows each position. The left arrow key takes back the last move.</p>
+                        <p class="empty-text">Move the pieces for either side to try out a line. The evaluation bar and the engine lines follow each position. The left arrow key takes back the last move.</p>
+                        <div class="engine-lines" hidden>
+                            <div class="engine-head"><span>Stockfish</span><span class="engine-depth"></span></div>
+                            <div class="engine-line-list"></div>
+                        </div>
                     </div>
                 </aside>
             </section>
@@ -2261,9 +2269,9 @@ const analysisListEl = document.getElementById('analysisList');
 const analysisBackBtn = document.getElementById('analysisBackBtn');
 const analysisFlipBtn = document.getElementById('analysisFlipBtn');
 const analysisStartBtn = document.getElementById('analysisStartBtn');
-const engineLinesEl = document.getElementById('engineLines');
-const engineLineListEl = document.getElementById('engineLineList');
-const engineDepthEl = document.getElementById('engineDepth');
+const engineLinesEls = Array.from(document.querySelectorAll('.engine-lines'));
+const engineLineLists = Array.from(document.querySelectorAll('.engine-line-list'));
+const engineDepths = Array.from(document.querySelectorAll('.engine-depth'));
 const ENGINE_LINES = 3;          // top engine moves shown for a reviewed position
 const ENGINE_LINES_MOVES = 12;   // moves shown in each engine line
 let engineLinesKey = '';
@@ -5099,6 +5107,8 @@ function onStockfishLine(line) {
     const pv = pvMatch ? pvMatch[1].trim().split(/\s+/) : null;
     // A MultiPV search (the draw offer looks at the player's best moves) keeps
     // every line; only line 1 moves the main result on.
+    // A MultiPV search (the engine lines, or the draw offer that looks at the
+    // player's best moves) keeps every line; only line 1 moves the main result on.
     if (job.multipv > 1) {
         if (!Array.isArray(job.lines)) job.lines = [];
         const multiMatch = line.match(/ multipv (\d+)/);
@@ -5106,6 +5116,7 @@ function onStockfishLine(line) {
         const prev = job.lines[multi - 1];
         if (!prev || depth >= prev.depth) {
             job.lines[multi - 1] = { depth, white, move: pv && pv[0] ? pv[0] : null, pv: pv || [] };
+            if (job.mode === 'bar' && multi > 1) saveBarCache(job);
         }
         if (multi !== 1) return;
     }
@@ -5118,8 +5129,9 @@ function onStockfishLine(line) {
         evalShownDepth = depth;
         evalShownScore = white;
         paintEvalBar(white);
+        saveBarCache(job);
         if (job.multipv > 1) showLiveEngineLines(job);
-        if (depth >= job.depth && !job.stopSent) {
+        if (job.depth > 0 && depth >= job.depth && !job.stopSent) {
             job.stopSent = true;
             stockfish.postMessage('stop');
             armStopWatchdog(job);
@@ -5148,7 +5160,7 @@ function sfStartNext() {
         sfMultiPV = multi;
     }
     stockfish.postMessage('position fen ' + job.fen);
-    let go = 'go depth ' + job.depth;
+    let go = job.infinite ? 'go infinite' : 'go depth ' + job.depth;
     if (job.movetime) go += ' movetime ' + job.movetime;
     stockfish.postMessage(go);
 }
@@ -5205,31 +5217,33 @@ function showLiveEngineLines(job) {
 }
 
 function renderEngineLines(lines, depth) {
-    engineLineListEl.innerHTML = '';
-    lines.forEach((line, i) => {
-        const row = document.createElement('div');
-        row.className = 'engine-line' + (i === 0 ? ' top' : '');
-        const ev = document.createElement('span');
-        ev.className = 'engine-eval';
-        ev.textContent = formatEval(line.white);
-        const moves = document.createElement('span');
-        moves.className = 'engine-moves';
-        moves.textContent = line.san;
-        moves.title = line.san;
-        row.appendChild(ev);
-        row.appendChild(moves);
-        engineLineListEl.appendChild(row);
-    });
-    engineDepthEl.textContent = depth > 0 ? 'depth ' + depth : '';
-    engineLinesEl.hidden = false;
+    for (const list of engineLineLists) {
+        list.innerHTML = '';
+        lines.forEach((line, i) => {
+            const row = document.createElement('div');
+            row.className = 'engine-line' + (i === 0 ? ' top' : '');
+            const ev = document.createElement('span');
+            ev.className = 'engine-eval';
+            ev.textContent = formatEval(line.white);
+            const moves = document.createElement('span');
+            moves.className = 'engine-moves';
+            moves.textContent = line.san;
+            moves.title = line.san;
+            row.appendChild(ev);
+            row.appendChild(moves);
+            list.appendChild(row);
+        });
+    }
+    for (const el of engineDepths) el.textContent = depth > 0 ? 'depth ' + depth : '';
+    for (const el of engineLinesEls) el.hidden = false;
 }
 
 // Clear the engine lines. With "searching" the block shows a short waiting note.
 function clearEngineLines(searching) {
     engineLinesKey = '';
-    engineLineListEl.innerHTML = '';
-    engineDepthEl.textContent = searching ? 'thinking...' : '';
-    engineLinesEl.hidden = !searching;
+    for (const list of engineLineLists) list.innerHTML = '';
+    for (const el of engineDepths) el.textContent = searching ? 'thinking...' : '';
+    for (const el of engineLinesEls) el.hidden = !searching;
 }
 
 // Ask the engine for the computer's move at a strong level. Resolves with { bestmove }.
@@ -5251,23 +5265,46 @@ function requestEngineMove(shown, level) {
     });
 }
 
+// Analysis shown on the board, by position: the lines found so far and the depth
+// they reached. When a position comes back, its old analysis shows at once and the
+// search goes on from there, so it picks up at the depth it was left at.
+const barCache = new Map();
+function barCacheKey(fen) {
+    return fen.split(' ').slice(0, 4).join(' ');
+}
+function saveBarCache(job) {
+    if (!job || job.mode !== 'bar' || !job.cacheKey || !Array.isArray(job.lines)) return;
+    const lines = job.lines.map(l => (l && l.pv ? { depth: l.depth, white: l.white, move: l.move, pv: l.pv.slice() } : null));
+    if (!lines.some(l => l && l.pv && l.pv.length)) return;
+    if (barCache.size > 300 && !barCache.has(job.cacheKey)) barCache.clear();
+    barCache.set(job.cacheKey, { depth: job.shownDepth, white: job.lastWhite, lines });
+}
+
 // Ask the engine for the evaluation of a position on the board. If a search is
 // running, stop it first, so the new position starts right away.
 function requestStockfish(shown) {
-    // In the game review the search also shows the top engine lines.
-    const withLines = inReview() && !freeAnalysis && !editorMode;
+    // In the game review, the variations and the free analysis board the search
+    // shows the top engine lines and has no depth limit: it runs until the position
+    // changes or the search is stopped.
+    const withLines = inReview() && !editorMode;
+    const fen = toFEN(shown);
+    const cacheKey = barCacheKey(fen);
+    const saved = withLines ? barCache.get(cacheKey) : null;
+    const seeded = saved && Array.isArray(saved.lines) && saved.lines.some(l => l && l.pv && l.pv.length);
     const job = {
-        fen: toFEN(shown),
+        fen,
         turn: shown.turn,
-        depth: SF_DEPTH,
+        depth: withLines ? 0 : SF_DEPTH,
+        infinite: withLines,
         mode: 'bar',
         skill: 20,
         multipv: withLines ? ENGINE_LINES : 1,
-        lines: [],
-        shownDepth: 0,
-        lastWhite: 0,
-        lastPv: null,
+        lines: seeded ? saved.lines.map(l => (l && l.pv ? { depth: l.depth, white: l.white, move: l.move, pv: l.pv.slice() } : null)) : [],
+        shownDepth: seeded ? saved.depth : 0,
+        lastWhite: seeded ? saved.white : 0,
+        lastPv: seeded && saved.lines[0] && saved.lines[0].pv ? saved.lines[0].pv.slice() : null,
         state: inReview() ? snapshotState(shown) : null,
+        cacheKey: withLines ? cacheKey : null,
         cancelled: false,
         stopSent: false
     };
@@ -5276,7 +5313,18 @@ function requestStockfish(shown) {
     evalRunning = true;
     evalDone = false;
     stopBarJob();
-    if (withLines) clearEngineLines(true);
+    if (withLines) {
+        if (seeded && saved.depth > 0) {
+            // Show the old analysis at once, at the depth it reached.
+            evalShownDepth = saved.depth;
+            evalShownScore = saved.white;
+            paintEvalBar(saved.white);
+            engineLinesKey = '';
+            showLiveEngineLines(job);
+        } else {
+            clearEngineLines(true);
+        }
+    }
     sfStartNext();
 }
 
