@@ -1,0 +1,27 @@
+name: assemble
+on: push
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    if: github.event.head_commit.message == 'Apply first-move countdown for Black'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Apply patch and push
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > apply.patch
+          echo "3f3fb1390efcb525f7f40579813bbdc36d92c19d2ade94cd24ac4c7d2a823159  apply.patch" | sha256sum -c -
+          git -c core.autocrlf=false apply apply.patch
+          test "$(git hash-object index.html)" = "eaa9201f213afa59533bb1b70411c35fa6936899"
+          test "$(git hash-object README.md)" = "fad6c9d035151f09b73b17aa621bb68e5cf482a7"
+          git add index.html README.md
+          git rm -q .github/workflows/apply.yml .push.b64.00 .push.b64.01 .push.b64.02 .push.b64.03 .push.b64.04
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Apply first-move countdown to Black"
+          git push origin HEAD:main
