@@ -1,0 +1,26 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "0be73a3656fd0f1cefcdfd8505c5a723f237a2437167d96142ef7a118a0b2fe3"
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "d409820a15168ef1fdf00bfbd209d95bc124dc03"
+          test "$(git hash-object README.md)" = "79869e6d3c91336631261f3b58ebef7dce2afb6e"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name "GalaxyBuild"
+          git config user.email "wriddhinandan@gmail.com"
+          git commit -m "Fit the game board and controls on one screen during play"
+          git push
