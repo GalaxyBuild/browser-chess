@@ -1,0 +1,26 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply patch
+        run: |
+          set -e
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "af886a50c28b980e3ef5f441c2467f61eab31ba78f73fcfeb24a98c8a3994fb8"
+          git apply --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "923aad1b1ea6eb98bdd9e3c45138c5a3d5441be7"
+          test "$(git hash-object README.md)" = "bbbc4fdc67a705c807aab61232363a8a74a29ffc"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name "GalaxyBuild"
+          git config user.email "wriddhinandan@gmail.com"
+          git commit -m "Add board themes and vector piece sets"
+          git push
