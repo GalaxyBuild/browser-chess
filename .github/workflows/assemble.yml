@@ -1,0 +1,25 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "786c4ed19a81c674dc5e4a6c179adece697b3314857c167df8ca3065067463c5  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "69ba6947ec4252250043270b9c938511d646270d"
+          test "$(git hash-object README.md)" = "722997989afaa84fd1871afff69ba0ad2912289f"
+          git add index.html README.md
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Show five engine lines with unique starting moves"
+          git push origin HEAD:main
