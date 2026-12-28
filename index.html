@@ -2575,6 +2575,12 @@ body.piece-dragging * {
                         <p class="empty-text">Move the pieces for either side to try out a line. The evaluation bar and the engine lines follow each position. The left arrow key takes back the last move.</p>
                     </div>
 
+                    <div class="panel-card review-only" id="editorPaletteCard" hidden>
+                        <h2>Pieces</h2>
+                        <p class="empty-text">Pick a piece, then click a square. Click the same piece on a square to remove it, or pick another piece to replace it.</p>
+                        <div id="editorPalette" class="editor-palette" role="group" aria-label="Piece to place"></div>
+                    </div>
+
                     <div class="panel-card review-only" id="freeMovesCard" hidden>
                         <h2>Moves</h2>
                         <p class="empty-text free-moves-help">Click a move to show that position. A new move from an older position makes a side variation.</p>
@@ -2739,9 +2745,8 @@ body.piece-dragging * {
             <div id="editorBar" class="game-bar editor-bar" hidden>
                 <div class="editor-top">
                     <h2>Board Editor</h2>
-                    <p id="editorNote" class="editor-note">Pick a piece, then click a square to place it.</p>
+                    <p id="editorNote" class="editor-note">Pick a piece on the side, then click a square to place it.</p>
                 </div>
-                <div id="editorPalette" class="editor-palette" role="group" aria-label="Piece to place"></div>
                 <div class="editor-row">
                     <button type="button" class="seg-pill editor-side-btn active" data-side="w">White to move</button>
                     <button type="button" class="seg-pill editor-side-btn" data-side="b">Black to move</button>
@@ -3366,6 +3371,7 @@ const analysisBoardCardEl = document.getElementById('analysisBoardCard');
 const freeMovesCardEl = document.getElementById('freeMovesCard');
 const freeMoveListEl = document.getElementById('freeMoveList');
 const editorPaletteEl = document.getElementById('editorPalette');
+const editorPaletteCardEl = document.getElementById('editorPaletteCard');
 const editorNoteEl = document.getElementById('editorNote');
 const editorClearBtn = document.getElementById('editorClearBtn');
 const editorStartBtn = document.getElementById('editorStartBtn');
@@ -3474,6 +3480,7 @@ function syncReviewCard() {
     const review = activeTab === 'review';
     const hasAnalysis = analyzing || analysisRows.length > 0;
     analysisCardEl.hidden = !review || !hasAnalysis || freeAnalysis || editorMode;
+    if (editorPaletteCardEl) editorPaletteCardEl.hidden = !review || !editorMode || reviewView !== 'editor';
     reviewEmptyEl.hidden = !review || hasAnalysis || freeAnalysis || editorMode || reviewView === 'hub';
     analysisBoardCardEl.hidden = !review || !freeAnalysis;
     freeMovesCardEl.hidden = !review || !freeAnalysis;
@@ -3553,7 +3560,6 @@ function updateTabUi() {
     historyPanelEl.hidden = activeTab !== 'history';
     settingsPanelEl.hidden = activeTab !== 'settings';
     sidePanelEl.dataset.view = activeTab === 'review' ? 'review' : 'play';
-    sidePanelEl.hidden = activeTab === 'review' && reviewView === 'editor';
     playLobbyEl.hidden = playView !== 'lobby';
     playGameBarEl.hidden = activeTab !== 'play' || playView !== 'game';
     reviewHubEl.hidden = reviewView !== 'hub';
@@ -6234,7 +6240,7 @@ function updateEditorUi() {
             btn.appendChild(span);
             btn.addEventListener('click', () => {
                 editorTool = { type, color };
-                editorNoteEl.textContent = 'Click a square to place the ' + name.toLowerCase() + '.';
+                editorNoteEl.textContent = 'Click a square to place the ' + name.toLowerCase() + '. Click it again to remove it.';
                 updateEditorUi();
             });
             editorPaletteEl.appendChild(btn);
@@ -6280,7 +6286,7 @@ function openBoardEditor() {
     analysisFlipped = false;
     pendingPromotion = null;
     note = '';
-    editorNoteEl.textContent = 'Pick a piece, then click a square to place it.';
+    editorNoteEl.textContent = 'Pick a piece on the side, then click a square to place it. Click the same piece again to remove it.';
     showEditorPosition(emptyBoardState());
     updateTabUi();
     updateButtons();
@@ -6291,23 +6297,29 @@ function openBoardEditor() {
 function editorPlace(r, c) {
     if (!editorMode || !editorState) return;
     if (!editorTool) {
-        editorNoteEl.textContent = 'Pick a piece first, then click a square.';
+        editorNoteEl.textContent = 'Pick a piece on the side first, then click a square.';
         return;
     }
     if (editorTool === 'erase') {
         editorState.board[r][c] = null;
     } else {
         const { type, color } = editorTool;
-        if (type === 'k') {
-            // One king per side: a new king replaces the old one.
-            for (let rr = 0; rr < 8; rr++) {
-                for (let cc = 0; cc < 8; cc++) {
-                    const p = editorState.board[rr][cc];
-                    if (p && p.color === color && p.type === 'k') editorState.board[rr][cc] = null;
+        const there = editorState.board[r][c];
+        if (there && there.color === color && there.type === type) {
+            // Clicking the same piece that is already on the square removes it.
+            editorState.board[r][c] = null;
+        } else {
+            if (type === 'k') {
+                // One king per side: a new king replaces the old one.
+                for (let rr = 0; rr < 8; rr++) {
+                    for (let cc = 0; cc < 8; cc++) {
+                        const p = editorState.board[rr][cc];
+                        if (p && p.color === color && p.type === 'k') editorState.board[rr][cc] = null;
+                    }
                 }
             }
+            editorState.board[r][c] = { type, color };
         }
-        editorState.board[r][c] = { type, color };
     }
     editorState.history = [];
     editorState.keys = [];
