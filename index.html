@@ -1665,6 +1665,7 @@ function setTab(name, opts) {
             renderAnalysis();
         }
         activeTab = name;
+        kbdCursor = null;
     }
     if (!opts.fromHash && tabFromHash() !== name) {
         // Keep the address in step, so the Back button and a refresh work.
@@ -1739,7 +1740,8 @@ function render() {
             square.className = 'square ' + ((r + c) % 2 === 0 ? 'light' : 'dark');
             square.dataset.r = r;
             square.dataset.c = c;
-            if (kbdCursor && kbdCursor.r === r && kbdCursor.c === c) square.classList.add('kbd-cursor');
+            // The keyboard cursor is for the Play tab only, and only while a game is on.
+            if (kbdCursor && activeTab === 'play' && !over && kbdCursor.r === r && kbdCursor.c === c) square.classList.add('kbd-cursor');
             const squarePiece = shown.board[r][c];
             square.setAttribute('role', 'gridcell');
             square.setAttribute('aria-label', FILES[c] + (8 - r) + (squarePiece ? ', ' + colorName(squarePiece.color) + ' ' + pieceTypeName(squarePiece.type) : ', empty'));
