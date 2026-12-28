@@ -14,4 +14,4 @@ jobs:
           git add index.html README.md
           git rm -q .push.b64.* .push.go
           git -c user.name=GalaxyBuild -c user.email=wriddhinandan@gmail.com commit -m "Add click premoves, Game Review button, clickable moves and instant right-click cancel"
-          git push
+          git push origin HEAD:main
