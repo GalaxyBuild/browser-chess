@@ -1449,10 +1449,14 @@ function trapCandidates(state, move, limit) {
 // to 20 that keeps at least an equal game (after at least -20), when the mover
 // was not already clearly winning (under +300).
 // Great: the best move, with loss up to 20, when it is the only move that keeps
-// the result: either the only move that keeps a win (after at least +300 while
-// the best other move gives under +100), or the only move that avoids a clear
-// loss (after at least -20 while the best other move gives under -300).
-// `extra.secondBest` is the mover's evaluation after the best other legal move.
+// the position in a better band than every other move. The bands are: winning
+// (+300 or more), much better (+100 to +299), drawn (above -100 and under +100)
+// and worse (-100 or less). A Great move must keep one of the first three bands
+// while the best other legal move falls into a lower band: a win is lost under
+// +300, a much better position is lost under +100, and the draw is lost under
+// -100. So a +8 move is not Great when the next best move is +3 or +4, because
+// both keep a win. `extra.secondBest` is the mover's evaluation after the best
+// other legal move.
 // Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
 // game, that sets a trap: a capture for the other side that looks good (it wins
 // material by the static count) is bad for them by at least 300. It does not
@@ -1480,9 +1484,12 @@ function moveLabel(loss, wasBest, inBook, extra) {
     }
     if (extra.sacrifice && loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
     if (wasBest && !inBook && loss <= LABEL_EXCELLENT && typeof extra.secondBest === 'number') {
-        const onlyWin = after >= LABEL_WIN && extra.secondBest < LABEL_WIN_GONE;
-        const onlySave = after >= -LABEL_EXCELLENT && extra.secondBest < -LABEL_WIN;
-        if (onlyWin || onlySave) return 'Great';
+        const second = extra.secondBest;
+        let onlyBand = false;
+        if (after >= LABEL_WIN) onlyBand = second < LABEL_WIN;
+        else if (after >= LABEL_WIN_GONE) onlyBand = second < LABEL_WIN_GONE;
+        else if (after > -LABEL_WIN_GONE) onlyBand = second < -LABEL_WIN_GONE;
+        if (onlyBand) return 'Great';
     }
     if (!wasBest && loss <= LABEL_GOOD && after >= -LABEL_GOOD &&
         typeof extra.trapEval === 'number' && extra.trapEval >= after + LABEL_TRAP_GAIN) return 'Tricky';

@@ -730,11 +730,18 @@ assert.strictEqual(moveLabel(0, true, false, { before: 800, after: 800, sacrific
 assert.strictEqual(moveLabel(30, false, false, { before: 60, after: 30, sacrifice: true }), 'Good', 'a sacrifice that is not best or brilliant');
 assert.strictEqual(moveLabel(150, false, false, { before: 100, after: -50, sacrifice: true }), 'Mistake', 'a bad sacrifice is still a Mistake');
 // Tricky: a sacrifice where taking the offered piece is bad for the other side.
-// Great: the best move is the only move that keeps the result.
+// Great: the best move is the only move that keeps its band (winning, much
+// better or drawn) while the best other move falls into a lower band.
 assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 500, secondBest: 50 }), 'Great', 'only move that keeps a win is Great');
-assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500, secondBest: 200 }), 'Best', 'a win with another winning move is only Best');
+assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500, secondBest: 200 }), 'Great', 'a win is kept while the other move is only much better');
+assert.strictEqual(moveLabel(0, true, false, { before: 800, after: 800, secondBest: 350 }), 'Best', '+8 with a +3.5 alternative is only Best, because both are winning');
+assert.strictEqual(moveLabel(0, true, false, { before: 200, after: 200, secondBest: 50 }), 'Great', 'only move that keeps a much better position is Great');
+assert.strictEqual(moveLabel(0, true, false, { before: 200, after: 200, secondBest: 150 }), 'Best', 'a much better position with another much better move is only Best');
+assert.strictEqual(moveLabel(0, true, false, { before: 0, after: 0, secondBest: -150 }), 'Great', 'only move that keeps the draw is Great');
+assert.strictEqual(moveLabel(0, true, false, { before: 0, after: 0, secondBest: -50 }), 'Best', 'a drawn position with another drawn move is only Best');
 assert.strictEqual(moveLabel(0, true, false, { before: 0, after: 0, secondBest: -400 }), 'Great', 'only move that avoids a loss is Great');
 assert.strictEqual(moveLabel(0, true, false, { before: -400, after: -400, secondBest: -500 }), 'Best', 'a lost game with no save is only Best');
+assert.strictEqual(moveLabel(0, true, false, { before: -200, after: -200, secondBest: -500 }), 'Best', 'a worse position is not a Great band');
 assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500 }), 'Best', 'Best without a second score');
 assert.strictEqual(moveLabel(0, true, true, { before: 100, after: 500, secondBest: 50 }), 'Book', 'Book comes before Great');
 assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 100, sacrifice: true, secondBest: -400 }), 'Brilliant', 'Brilliant comes before Great');
