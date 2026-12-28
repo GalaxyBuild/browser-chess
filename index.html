@@ -2812,7 +2812,7 @@ body.piece-dragging * {
                             <label class="custom-field" for="firstMoveSec">First move (sec)
                                 <input id="firstMoveSec" type="number" min="0" max="60" step="1" value="15" inputmode="numeric" />
                             </label>
-                            <p class="custom-note">Seconds allowed for the first move before the clocks start. 0 starts the clock at once.</p>
+                            <p class="custom-note">Seconds allowed for each player's first move before the clocks start. 0 starts the clock at once.</p>
                         </div>
                     </div>
                 </div>
@@ -3002,7 +3002,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: with a clock, the first move gets 15 seconds by default before the clocks start; change this in the First move (sec) field. If the first move is not made in that time, that side loses on time. After the first move, if a clock reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. On the Review tab, Connect DGT board links a DGT board by USB, or a Bluetooth board paired as a serial port, to show its live position on the analysis board. In the DGT Board section, Eval bar, Stockfish lines and Move labels turn the evaluation bar, the Stockfish lines and the move classification tags on or off; the same buttons show on the live board. In the Game review and on the DGT live board, a small colored tag with a symbol shows the classification on the piece that moved. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: with a clock, each player gets 15 seconds by default before their first move and before the clocks start; change this in the First move (sec) field. If a player does not make their first move in that time, that side loses on time. The clocks start after both players have made their first move. After the first move, if a clock reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. On the analysis board it downloads the main line and all side variations, with a FEN header if the board started from a custom position. On the Review tab, Connect DGT board links a DGT board by USB, or a Bluetooth board paired as a serial port, to show its live position on the analysis board. In the DGT Board section, Eval bar, Stockfish lines and Move labels turn the evaluation bar, the Stockfish lines and the move classification tags on or off; the same buttons show on the live board. In the Game review and on the DGT live board, a small colored tag with a symbol shows the classification on the piece that moved. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -3496,7 +3496,7 @@ let clocks = { w: 0, b: 0 };
 let clockRunning = false;
 let clockLast = 0;            // performance.now() at the last clock update
 let clockTimer = null;
-let firstMoveSec = 15;        // seconds allowed for the first move before the clocks start
+let firstMoveSec = 15;        // seconds allowed before each side's first move, before the clocks start
 let firstMoveRunning = false; // true while the first-move countdown runs
 let firstMoveLeft = 0;        // milliseconds left in the first-move countdown
 let firstMoveLast = 0;        // performance.now() at the last first-move update
@@ -4787,8 +4787,8 @@ function doMove(move) {
     clearLiveAnnotations();
     const piece = state.board[move.from.r][move.from.c];
     // Take the time used for this move from the mover's clock. If the clock is
-    // empty before the move is completed, the mover loses on time. During the
-    // first-move countdown no clock runs; the first move starts the clocks.
+    // empty before the move is completed, the mover loses on time. During a
+    // first-move countdown no clock runs; the clocks start after both first moves.
     const firstMoveWasRunning = firstMoveRunning;
     if (clockRunning && clockEnabled()) {
         chargeClock();
@@ -4815,18 +4815,31 @@ function doMove(move) {
             castle: move.castle
         });
         if (capturedPiece) captured[piece.color].push(capturedPiece.type);
-        // The first move ends the first-move countdown and starts the clocks.
-        if (firstMoveWasRunning && clockEnabled()) {
+        // The move ends the first-move countdown for the mover. If the other
+        // side still needs its first-move countdown, start that countdown now.
+        // Otherwise the clocks start and run for the rest of the game.
+        const countdownMove = firstMoveWasRunning && clockEnabled();
+        if (firstMoveWasRunning) {
             firstMoveRunning = false;
             firstMoveLeft = 0;
-            clockRunning = true;
-            clockLast = performance.now();
-            if (!clockTimer) clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+        }
+        if (clockEnabled() && !isGameOver()) {
+            if (firstMoveGraceApplies()) {
+                firstMoveRunning = true;
+                firstMoveLeft = firstMoveSec * 1000;
+                firstMoveLast = performance.now();
+                clockRunning = false;
+                if (!clockTimer) clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+            } else {
+                clockRunning = true;
+                clockLast = performance.now();
+                if (!clockTimer) clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+            }
         }
         // Add the increment to the mover's clock.
-        if (clockRunning && clockEnabled()) {
+        if (clockEnabled() && (clockRunning || countdownMove)) {
             clocks[piece.color] += clockControl.inc * 1000;
-            clockLast = performance.now();
+            if (clockRunning) clockLast = performance.now();
             // Keep the clock times at this position, so the review can show them.
             gameMoves[gameMoves.length - 1].clocks = { w: Math.round(clocks.w), b: Math.round(clocks.b) };
         }
@@ -5005,6 +5018,22 @@ function takeback() {
     }
     rebuildGame();
     clockLast = performance.now();
+    // Put the clock back in the right phase for this position: a first-move
+    // countdown, or the running clocks after both first moves.
+    if (clockEnabled()) {
+        if (firstMoveGraceApplies()) {
+            stopClockTimer();
+            firstMoveRunning = true;
+            firstMoveLeft = firstMoveSec * 1000;
+            firstMoveLast = performance.now();
+            clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+        } else if (!clockRunning) {
+            stopClockTimer();
+            clockRunning = true;
+            clockLast = performance.now();
+            clockTimer = setInterval(clockTick, CLOCK_TICK_MS);
+        }
+    }
     selected = null;
     legalForSelected = [];
     clearLiveAnnotations();
@@ -5036,12 +5065,15 @@ function stopClockTimer() {
     firstMoveLeft = 0;
 }
 
-// True when the first move gets time before either clock starts. The computer
-// as White moves first and uses its own clock, as before.
+// True when the side to move gets the countdown before its first move and
+// before either clock starts. Each human side gets it: White before White's
+// first move, and Black before Black's first move. A computer side that moves
+// first uses its own clock, as before.
 function firstMoveGraceApplies() {
-    if (!clockEnabled() || gameMoves.length > 0 || firstMoveSec <= 0) return false;
-    if (mode === 'pvc' && computerColor() === 'w') return false;
-    return true;
+    if (!clockEnabled() || firstMoveSec <= 0) return false;
+    if (gameMoves.length === 0) return !(mode === 'pvc' && computerColor() === 'w');
+    if (gameMoves.length === 1) return !(mode === 'pvc' && computerColor() === 'b');
+    return false;
 }
 
 // Remove the time used since the last update from the clock of the side to move.
@@ -5097,7 +5129,7 @@ function updateClockDisplay() {
     if (!on) return;
     const now = performance.now();
     const over = isGameOver();
-    // The first-move countdown bar shows only in the live game, before move 1.
+    // The first-move countdown bar shows only in the live game, during a first-move countdown.
     const showFirst = !viewed && firstMoveRunning && clockEnabled() && !over;
     if (firstMoveBarEl) {
         firstMoveBarEl.hidden = !showFirst;
