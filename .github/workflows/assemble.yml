@@ -1,5 +1,6 @@
 name: assemble
 on: {push: {paths: [.push.go]}}
+permissions: {contents: write}
 jobs:
   assemble:
     runs-on: ubuntu-latest
