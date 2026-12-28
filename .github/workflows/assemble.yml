@@ -16,7 +16,7 @@ jobs:
         run: |
           set -euo pipefail
           cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
-          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "674d26e6f302b4a3e1491a71b14574521292824c5c572a1a3331ee1c42ee83d0"
+          test "$(sha256sum /tmp/apply.patch | cut -d' ' -f1)" = "f45dce3bd0fb3a26bd1aff26e4890c872b0be3f4228fa5c8e87b214ca6e09701"
           git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
           test "$(git hash-object index.html)" = "94d6933fa6c78e556a306da55bca9894af93ec2d"
           test "$(git hash-object README.md)" = "d5a73ab091822ad42eb12427f0c3e57a42778369"
