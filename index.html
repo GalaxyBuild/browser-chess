@@ -586,6 +586,15 @@ body.piece-dragging * {
     margin-bottom: 2px;
 }
 
+/* The taken pieces sit in one row and wrap to the next row when the panel is full. */
+#capturedByWhite,
+#capturedByBlack {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 1px;
+}
+
 .cap-icon {
     width: 20px;
     height: 20px;
