@@ -2858,7 +2858,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. A position that is not legal is not opened; a message says what is wrong. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -6630,6 +6630,78 @@ function stateFromPlacementBoard(board, turn) {
     return s;
 }
 
+// Count the enemy pieces that attack the king of `color` on an object board.
+function countKingAttackers(board, color) {
+    const king = findKing(board, color);
+    if (!king) return 0;
+    const enemy = color === 'w' ? 'b' : 'w';
+    let count = 0;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const p = board[r][c];
+            if (!p || p.color !== enemy) continue;
+            // Test the attack with only this enemy piece left on the board.
+            const test = board.map((row, rr) => row.map((q, cc) => {
+                if (rr === r && cc === c) return q;
+                return q && q.color === enemy ? null : q;
+            }));
+            if (isAttacked(test, king.r, king.c, enemy)) count++;
+        }
+    }
+    return count;
+}
+
+// Check that a position could come from a real game. Returns a short reason
+// when it is not legal, or null when it is legal.
+function positionLegalityError(board, turn) {
+    const counts = { w: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 }, b: { p: 0, n: 0, b: 0, r: 0, q: 0, k: 0 } };
+    const bishopSquare = { w: { light: 0, dark: 0 }, b: { light: 0, dark: 0 } };
+    let whiteKing = null;
+    let blackKing = null;
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const ch = board[r][c];
+            if (!ch) continue;
+            const type = ch.toLowerCase();
+            const color = ch === ch.toUpperCase() ? 'w' : 'b';
+            counts[color][type]++;
+            if (type === 'p' && (r === 0 || r === 7)) return 'A pawn is on the first or last rank.';
+            if (type === 'k') {
+                if (color === 'w') whiteKing = { r, c };
+                else blackKing = { r, c };
+            }
+            if (type === 'b') {
+                bishopSquare[color][(r + c) % 2 === 0 ? 'light' : 'dark']++;
+            }
+        }
+    }
+    if (!whiteKing) return 'White has no king.';
+    if (!blackKing) return 'Black has no king.';
+    if (Math.abs(whiteKing.r - blackKing.r) <= 1 && Math.abs(whiteKing.c - blackKing.c) <= 1) {
+        return 'The two kings are next to each other.';
+    }
+    for (const color of ['w', 'b']) {
+        const side = color === 'w' ? 'White' : 'Black';
+        const cnt = counts[color];
+        if (cnt.k !== 1) return side + ' has ' + cnt.k + ' kings.';
+        if (cnt.p > 8) return side + ' has more than 8 pawns.';
+        const total = cnt.p + cnt.n + cnt.b + cnt.r + cnt.q + cnt.k;
+        if (total > 16) return side + ' has more than 16 pieces.';
+        // Every extra queen, rook, knight or bishop must come from a promoted pawn.
+        const extra = Math.max(0, cnt.q - 1) + Math.max(0, cnt.r - 2) + Math.max(0, cnt.n - 2)
+            + Math.max(0, bishopSquare[color].light - 1) + Math.max(0, bishopSquare[color].dark - 1);
+        if (extra > 8 - cnt.p) return side + ' has more promoted pieces than missing pawns.';
+    }
+    const probe = stateFromPlacementBoard(board, turn === 'b' ? 'b' : 'w');
+    const whiteCheck = isKingInCheck(probe.board, 'w');
+    const blackCheck = isKingInCheck(probe.board, 'b');
+    if (whiteCheck && blackCheck) return 'Both kings are in check.';
+    const other = probe.turn === 'w' ? 'b' : 'w';
+    if (isKingInCheck(probe.board, other)) return 'The side that just moved is in check.';
+    if (countKingAttackers(probe.board, probe.turn) > 2) return 'More than two pieces give check.';
+    return null;
+}
+
 function medianValue(values) {
     if (values.length === 0) return 0;
     values.sort((a, b) => a - b);
@@ -6763,10 +6835,11 @@ function showImportOverlay(title, text) {
     return overlay;
 }
 
-function showImportError(text) {
+function showImportError(text, title) {
     const overlay = document.createElement('div');
     overlay.className = 'promotion-overlay result-overlay';
-    overlay.innerHTML = '<div class="promotion-dialog result-dialog" role="dialog"><h3 class="result-title">Could not read the image</h3><p class="result-text"></p><div class="result-actions"><button type="button" class="tool-btn primary-btn">OK</button></div></div>';
+    overlay.innerHTML = '<div class="promotion-dialog result-dialog" role="dialog"><h3 class="result-title"></h3><p class="result-text"></p><div class="result-actions"><button type="button" class="tool-btn primary-btn">OK</button></div></div>';
+    overlay.querySelector('.result-title').textContent = title || 'Could not read the image';
     overlay.querySelector('.result-text').textContent = text;
     const btn = overlay.querySelector('button');
     btn.addEventListener('click', () => overlay.remove());
@@ -6836,6 +6909,12 @@ async function importPositionImage(source) {
             ? inferTurnFromImage(imgData.data, fw, fh, scan.corners, board, orientation)
             : { turn: 'w', how: 'default' };
         if (bmp.close) bmp.close();
+        const legality = positionLegalityError(board, turnInfo.turn);
+        if (legality) {
+            overlay.remove();
+            showImportError('The position in the image is not legal: ' + legality + ' Try a clearer screenshot, or set it up in the Board Editor.', 'Illegal position');
+            return;
+        }
         const newState = stateFromPlacementBoard(board, turnInfo.turn);
         overlay.remove();
         if (activeTab === 'review' && analyzing) backToReviewHub(true);
