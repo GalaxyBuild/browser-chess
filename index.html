@@ -2713,6 +2713,14 @@ body.piece-dragging * {
                         <p>Load a game from a PGN file or pasted text, then review it move by move.</p>
                         <button id="importBtn" class="tool-btn" type="button">Import PGN</button>
                     </div>
+                    <div class="panel-card hub-card" id="screenshotCard">
+                        <span class="hub-icon" aria-hidden="true">▣</span>
+                        <h3>Import Screenshot</h3>
+                        <p>Upload a screenshot of a board from any site, or press Ctrl+V to paste it. The position and side to move open on the Analysis Board.</p>
+                        <button id="screenshotBtn" class="tool-btn" type="button">Upload image</button>
+                        <input id="screenshotInput" type="file" accept="image/*" hidden />
+                        <p id="screenshotNote" class="empty-text" hidden></p>
+                    </div>
                     <div class="panel-card hub-card">
                         <span class="hub-icon" aria-hidden="true">✎</span>
                         <h3>Board Editor</h3>
@@ -2761,6 +2769,7 @@ body.piece-dragging * {
 
             <div id="analysisBoardBar" class="game-bar" hidden>
                 <button id="freeFlipBtn" class="tool-btn" type="button">Flip board</button>
+                <button id="freeTurnBtn" class="tool-btn" type="button" hidden>White to move</button>
                 <button id="freeUndoBtn" class="tool-btn" type="button">Take back move</button>
                 <button id="freeResetBtn" class="tool-btn" type="button">Reset board</button>
                 <button id="freeClearSquaresBtn" class="tool-btn" type="button" title="Clear the square highlights on this position" disabled>Clear square highlight</button>
@@ -2849,7 +2858,7 @@ body.piece-dragging * {
             <div class="panel-card">
                 <details class="help-details">
                     <summary>How to play</summary>
-                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
+                    <p class="help-text">Click a piece to see its legal moves, then click a marked square. To drag a piece, press on the piece or close to it. In two-player mode the board flips after each move. In Play computer mode you pick White or Black. Takeback undoes your last move and the computer's reply. Pick a time control on the Play page to play with clocks: if the time reaches zero you lose on time, unless your opponent cannot checkmate. Use Resign or Offer draw to end a game. When a game is over, open it on the Review tab and click Analyze game. In the game review, click a move or use the left and right arrow keys to go back and forth one move at a time. The up arrow key goes to the start position and the down arrow key goes to the final position. On the analysis board you can move pieces freely to try out a line; the left arrow key takes the move back. On the Review tab, press Ctrl+V to paste a screenshot or upload an image on the Import Screenshot card to put that position on the analysis board. When a screenshot is loaded, the Side to move button switches the side to move. Export PGN downloads the game in PGN format. A premove lets you set up a move while the other side is to move: pick your piece and the target square, and the move plays at once when your turn comes if it is still legal. You can premove a castle, a recapture (click your piece, then click the own piece it recaptures on), and a pawn capture onto an empty diagonal square. If your premove is not legal after the other side moves, it is dropped. Right-click the board to cancel a premove or a selection at once. On a touch screen use the Cancel premove button. Escape also cancels a selection or a premove. Click a move in the move panel to go back to that moment. Right-click a square to shade it, or hold the right button and drag to draw an arrow. A right click first cancels a premove or a held piece. In Play a move clears the arrows and shades. In the game review and on the analysis board they show again when you return to that move. A left click on the board or on a piece clears the arrows and shades for the current position. The Clear square highlight and Clear arrows buttons also clear them. When a game ends, the Game Review button opens it on the Review tab. Your game is saved in this browser, so you can close the tab and come back to it. Finished games are added to History; click a game there to open it for review. Import PGN loads a game from a PGN file or text. The Board Editor lets you place pieces and pick the side to move, then analyze the position on the board. Settings has five board themes and three piece sets; the chosen board and pieces show on every board, including the History cards.</p>
                 </details>
             </div>
         </section>
@@ -3272,6 +3281,7 @@ let editorState = null;       // position being edited, shown on the board
 let editorTool = null;        // piece to place in the editor: { type, color }, 'erase' or null
 let freeAnalysis = false;     // true on the free analysis board (no game)
 let freeBase = null;          // snapshot of the position the analysis board started from
+let freeFromImage = false;    // true when the analysis board position came from a screenshot
 let freeRoot = null;          // move tree of the free analysis board; the root is the start position
 let freeCurrent = null;       // node of the free analysis tree shown on the board
 let freeNodes = 0;            // number of moves added to the tree (for node ids)
@@ -3423,8 +3433,13 @@ const editorAnalyzeBtn = document.getElementById('editorAnalyzeBtn');
 const editorCancelBtn = document.getElementById('editorCancelBtn');
 const editorSideBtns = document.querySelectorAll('.editor-side-btn');
 const freeFlipBtn = document.getElementById('freeFlipBtn');
+const freeTurnBtn = document.getElementById('freeTurnBtn');
 const freeUndoBtn = document.getElementById('freeUndoBtn');
 const freeResetBtn = document.getElementById('freeResetBtn');
+const screenshotCard = document.getElementById('screenshotCard');
+const screenshotBtn = document.getElementById('screenshotBtn');
+const screenshotInput = document.getElementById('screenshotInput');
+const screenshotNote = document.getElementById('screenshotNote');
 const reviewClearSquaresBtn = document.getElementById('reviewClearSquaresBtn');
 const reviewClearArrowsBtn = document.getElementById('reviewClearArrowsBtn');
 const freeClearSquaresBtn = document.getElementById('freeClearSquaresBtn');
@@ -3559,6 +3574,7 @@ function setTab(name, opts) {
             }
             if (freeAnalysis || editorMode) {
                 freeAnalysis = false;
+                freeFromImage = false;
                 editorMode = false;
                 editorState = null;
                 freeBase = null;
@@ -5548,6 +5564,10 @@ function updateButtons() {
     analysisDepthSelect.disabled = analyzing;
     // The Game Review card is never disabled: it opens the game just played,
     // the latest game from History, or sends the player to Play if none exist.
+    if (freeTurnBtn) {
+        freeTurnBtn.hidden = !(freeAnalysis && freeFromImage);
+        if (freeBase) freeTurnBtn.textContent = freeBase.turn === 'b' ? 'Black to move' : 'White to move';
+    }
     if (reviewGameOpenBtn) {
         reviewGameOpenBtn.disabled = false;
         const lastEntry = over && gameMoves.length > 0
@@ -6237,6 +6257,7 @@ function backToReviewHub(force) {
         renderAnalysis();
     }
     freeAnalysis = false;
+    freeFromImage = false;
     editorMode = false;
     editorState = null;
     freeBase = null;
@@ -6353,6 +6374,7 @@ function showEditorPosition(s) {
 function openBoardEditor() {
     if (analyzing) return;
     freeAnalysis = false;
+    freeFromImage = false;
     editorMode = true;
     reviewView = 'editor';
     editorTool = null;
@@ -6432,9 +6454,10 @@ for (const btn of editorSideBtns) {
 editorCancelBtn.addEventListener('click', backToReviewHub);
 
 // Start the free analysis board from a position. No game is loaded.
-function startFreeAnalysis(baseState) {
+function startFreeAnalysis(baseState, opts) {
     editorMode = false;
     freeAnalysis = true;
+    freeFromImage = !!(opts && opts.fromImage);
     reviewView = 'free';
     editorState = null;
     freeBase = snapshotState(baseState);
@@ -6447,7 +6470,7 @@ function startFreeAnalysis(baseState) {
     freeNodes = 0;
     analysisLine = [];
     viewPly = -1;
-    analysisFlipped = false;
+    analysisFlipped = !!(opts && opts.flipped);
     clearAllAnnotations();
     viewState = baseState;
     lastMove = null;
@@ -6504,6 +6527,20 @@ freeFlipBtn.addEventListener('click', () => {
     render();
 });
 
+// Change the side to move on an analysis board loaded from a screenshot.
+freeTurnBtn.addEventListener('click', () => {
+    if (!freeAnalysis || !freeBase) return;
+    const nextTurn = freeBase.turn === 'w' ? 'b' : 'w';
+    freeBase.turn = nextTurn;
+    freeBase.enPassant = null;
+    freeBase.history = [];
+    freeBase.keys = [];
+    const flipped = analysisFlipped;
+    startFreeAnalysis(freeBase, { fromImage: true, flipped });
+    note = 'Side to move set to ' + (nextTurn === 'w' ? 'White' : 'Black') + '.';
+    render();
+});
+
 freeUndoBtn.addEventListener('click', () => {
     if (freeAnalysis) popVariation();
 });
@@ -6511,12 +6548,359 @@ freeUndoBtn.addEventListener('click', () => {
 freeResetBtn.addEventListener('click', () => {
     if (!freeAnalysis || !freeBase) return;
     const flipped = analysisFlipped;
-    startFreeAnalysis(freeBase);
-    analysisFlipped = flipped;
+    const fromImage = freeFromImage;
+    startFreeAnalysis(freeBase, { fromImage, flipped });
     render();
 });
 
 editorBtn.addEventListener('click', openBoardEditor);
+
+// ---- Import a position from a screenshot or image ----
+let screenshotRecognizer = null;
+let screenshotModules = null;
+let screenshotLoading = null;
+
+// Load the local board reader (model and runtime) on first use. Nothing is
+// sent to a server: the whole read happens in this browser.
+function loadScreenshotRecognizer() {
+    if (screenshotRecognizer) return Promise.resolve(screenshotRecognizer);
+    if (!screenshotLoading) {
+        screenshotLoading = (async () => {
+            const url = (p) => new URL(p, location.href).href;
+            const [recognizeMod, fenMod] = await Promise.all([
+                import(url('vendor/fenshot/recognize.js')),
+                import(url('vendor/fenshot/fen.js'))
+            ]);
+            const recognizer = recognizeMod.createRecognizer({
+                modelUrl: url('vendor/fenshot/chess-tiles-v2.onnx'),
+                wasmPaths: {
+                    mjs: url('vendor/ort-wasm-simd-threaded.js'),
+                    wasm: url('vendor/ort-wasm-simd-threaded.wasm')
+                }
+            });
+            screenshotModules = { recognize: recognizeMod, fen: fenMod };
+            screenshotRecognizer = recognizer;
+            return recognizer;
+        })().catch((err) => {
+            screenshotLoading = null;
+            throw err;
+        });
+    }
+    return screenshotLoading;
+}
+
+function warmUpScreenshotRecognizer() {
+    loadScreenshotRecognizer().then((rec) => rec.warmUp()).catch(() => {});
+}
+
+// Turn a FEN board field into an 8x8 list of piece letters (null for an empty square).
+function placementBoard(placement) {
+    const rows = String(placement || '').split('/');
+    if (rows.length !== 8) return null;
+    const board = [];
+    for (let r = 0; r < 8; r++) {
+        const row = new Array(8).fill(null);
+        let c = 0;
+        for (const ch of rows[r]) {
+            if (ch >= '1' && ch <= '8') c += Number(ch);
+            else if ('KQRBNPkqrbnp'.includes(ch)) {
+                if (c >= 8) return null;
+                row[c++] = ch;
+            } else return null;
+        }
+        if (c !== 8) return null;
+        board.push(row);
+    }
+    return board;
+}
+
+function stateFromPlacementBoard(board, turn) {
+    const s = emptyBoardState();
+    for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+            const ch = board[r][c];
+            if (ch) s.board[r][c] = { type: ch.toLowerCase(), color: ch === ch.toUpperCase() ? 'w' : 'b' };
+        }
+    }
+    s.turn = turn === 'b' ? 'b' : 'w';
+    s.enPassant = null;
+    s.history = [];
+    s.keys = [];
+    updateEditorCastling(s);
+    return s;
+}
+
+function medianValue(values) {
+    if (values.length === 0) return 0;
+    values.sort((a, b) => a - b);
+    return values[values.length >> 1];
+}
+
+// Read the square colors of the board in the image and look for the two
+// squares of the last move highlight. If one of the two squares holds a
+// piece, that piece made the last move, so the other color is to move.
+function detectTurnFromHighlight(pixels, width, height, corners, board, orientation) {
+    const bw = corners.x1 - corners.x0;
+    const bh = corners.y1 - corners.y0;
+    if (!(bw > 8 && bh > 8)) return null;
+    const cellW = bw / 8;
+    const cellH = bh / 8;
+    const colors = new Array(64);
+    const inset = 0.10;
+    const patch = 0.12;
+    for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+            const sx = corners.x0 + vc * cellW;
+            const sy = corners.y0 + vr * cellH;
+            const rs = [];
+            const gs = [];
+            const bs = [];
+            const stepX = Math.max(1, Math.round(patch * cellW / 5));
+            const stepY = Math.max(1, Math.round(patch * cellH / 5));
+            for (const corner of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+                const fx = corner[0] ? 1 - inset - patch : inset;
+                const fy = corner[1] ? 1 - inset - patch : inset;
+                const x0 = Math.round(sx + fx * cellW);
+                const y0 = Math.round(sy + fy * cellH);
+                const x1 = Math.round(sx + (fx + patch) * cellW);
+                const y1 = Math.round(sy + (fy + patch) * cellH);
+                for (let y = y0; y < y1; y += stepY) {
+                    if (y < 0 || y >= height) continue;
+                    for (let x = x0; x < x1; x += stepX) {
+                        if (x < 0 || x >= width) continue;
+                        const i = (y * width + x) * 4;
+                        rs.push(pixels[i]);
+                        gs.push(pixels[i + 1]);
+                        bs.push(pixels[i + 2]);
+                    }
+                }
+            }
+            colors[vr * 8 + vc] = {
+                r: medianValue(rs),
+                g: medianValue(gs),
+                b: medianValue(bs)
+            };
+        }
+    }
+    // The usual color of the light and dark squares (median ignores the two highlights).
+    const base = [];
+    for (let parity = 0; parity < 2; parity++) {
+        const rs = [];
+        const gs = [];
+        const bs = [];
+        for (let vr = 0; vr < 8; vr++) {
+            for (let vc = 0; vc < 8; vc++) {
+                if (((vr + vc) & 1) !== parity) continue;
+                const q = colors[vr * 8 + vc];
+                rs.push(q.r);
+                gs.push(q.g);
+                bs.push(q.b);
+            }
+        }
+        base[parity] = { r: medianValue(rs), g: medianValue(gs), b: medianValue(bs) };
+    }
+    const dist = colors.map((q, idx) => {
+        const vr = Math.floor(idx / 8);
+        const vc = idx % 8;
+        const b = base[(vr + vc) & 1];
+        return { vr, vc, d: Math.hypot(q.r - b.r, q.g - b.g, q.b - b.b) };
+    });
+    const ordered = dist.slice().sort((a, b) => b.d - a.d);
+    const median = medianValue(dist.map((x) => x.d));
+    const d1 = ordered[0].d;
+    const d2 = ordered[1].d;
+    const d3 = ordered[2].d;
+    if (d2 < 14 || d2 < median * 2.2) return null;
+    if (d2 - d3 < 8 && d2 < d3 * 1.4) return null;
+    if (d1 > d2 * 2.6) return null;
+    const pieceAt = (sq) => {
+        const r = orientation === 'black' ? 7 - sq.vr : sq.vr;
+        const c = orientation === 'black' ? 7 - sq.vc : sq.vc;
+        return board[r] ? board[r][c] : null;
+    };
+    const p1 = pieceAt(ordered[0]);
+    const p2 = pieceAt(ordered[1]);
+    const colorOf = (ch) => (ch ? (ch === ch.toUpperCase() ? 'w' : 'b') : null);
+    let moved = null;
+    if (p1 && !p2) moved = colorOf(p1);
+    else if (p2 && !p1) moved = colorOf(p2);
+    else if (p1 && p2 && colorOf(p1) === colorOf(p2)) moved = colorOf(p1);
+    if (!moved) return null;
+    return moved === 'w' ? 'b' : 'w';
+}
+
+// Work out the side to move from the position and the image. The check rule
+// (the side that just moved cannot be in check) is certain; then the
+// last-move highlight; then a side with no legal moves; then white.
+function inferTurnFromImage(pixels, width, height, corners, board, orientation) {
+    const probe = stateFromPlacementBoard(board, 'w');
+    const whiteCheck = isKingInCheck(probe.board, 'w');
+    const blackCheck = isKingInCheck(probe.board, 'b');
+    if (whiteCheck && !blackCheck) return { turn: 'w', how: 'check' };
+    if (blackCheck && !whiteCheck) return { turn: 'b', how: 'check' };
+    const highlightTurn = detectTurnFromHighlight(pixels, width, height, corners, board, orientation);
+    if (highlightTurn) return { turn: highlightTurn, how: 'highlight' };
+    const whiteMoves = legalMoves(probe, 'w').length;
+    const blackMoves = legalMoves(probe, 'b').length;
+    if (whiteMoves === 0 && blackMoves > 0) return { turn: 'w', how: 'moves' };
+    if (blackMoves === 0 && whiteMoves > 0) return { turn: 'b', how: 'moves' };
+    return { turn: 'w', how: 'default' };
+}
+
+function setScreenshotNote(text) {
+    if (!screenshotNote) return;
+    screenshotNote.hidden = !text;
+    screenshotNote.textContent = text || '';
+}
+
+function showImportOverlay(title, text) {
+    const overlay = document.createElement('div');
+    overlay.className = 'promotion-overlay result-overlay import-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog result-dialog" role="dialog" aria-live="polite"><h3 class="result-title"></h3><p class="result-text"></p></div>';
+    overlay.querySelector('.result-title').textContent = title;
+    overlay.querySelector('.result-text').textContent = text;
+    document.body.appendChild(overlay);
+    return overlay;
+}
+
+function showImportError(text) {
+    const overlay = document.createElement('div');
+    overlay.className = 'promotion-overlay result-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog result-dialog" role="dialog"><h3 class="result-title">Could not read the image</h3><p class="result-text"></p><div class="result-actions"><button type="button" class="tool-btn primary-btn">OK</button></div></div>';
+    overlay.querySelector('.result-text').textContent = text;
+    const btn = overlay.querySelector('button');
+    btn.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+    btn.focus();
+}
+
+// Read a position and the side to move from an image and open it on the analysis board.
+async function importPositionImage(source) {
+    if (!source || (source.type && !source.type.startsWith('image/'))) {
+        setScreenshotNote('Please choose an image file.');
+        return;
+    }
+    if (document.querySelector('.import-overlay')) return;
+    setScreenshotNote('');
+    const overlay = showImportOverlay('Reading position', 'Finding the board, pieces and side to move...');
+    let bmp = null;
+    try {
+        const rec = await loadScreenshotRecognizer();
+        bmp = await createImageBitmap(source);
+        const scan = await rec.recognize(bmp);
+        if (!scan || !scan.placement) {
+            overlay.remove();
+            if (bmp.close) bmp.close();
+            showImportError('No chess board was found in that image.');
+            return;
+        }
+        let placement = scan.placement;
+        let orientation = 'white';
+        try {
+            const resolved = screenshotModules.fen.resolveOrientation(scan.placement);
+            if (resolved && /^[1-8KQRBNPkqrbnp/]+$/.test(resolved.placement || '')) {
+                placement = resolved.placement;
+                orientation = resolved.orientation === 'black' ? 'black' : 'white';
+            }
+        } catch (err) {}
+        const board = placementBoard(placement);
+        let whiteKings = 0;
+        let blackKings = 0;
+        if (board) {
+            for (let r = 0; r < 8; r++) {
+                for (let c = 0; c < 8; c++) {
+                    if (board[r][c] === 'K') whiteKings++;
+                    else if (board[r][c] === 'k') blackKings++;
+                }
+            }
+        }
+        if (!board || whiteKings !== 1 || blackKings !== 1) {
+            overlay.remove();
+            if (bmp.close) bmp.close();
+            showImportError('Could not find one white king and one black king in the image. Try a clearer screenshot of the board.');
+            return;
+        }
+        const fw = (scan.frame && scan.frame.width) || bmp.width;
+        const fh = (scan.frame && scan.frame.height) || bmp.height;
+        const canvas = document.createElement('canvas');
+        canvas.width = fw;
+        canvas.height = fh;
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        let imgData = null;
+        if (ctx) {
+            ctx.drawImage(bmp, 0, 0, fw, fh);
+            imgData = ctx.getImageData(0, 0, fw, fh);
+        }
+        const turnInfo = imgData
+            ? inferTurnFromImage(imgData.data, fw, fh, scan.corners, board, orientation)
+            : { turn: 'w', how: 'default' };
+        if (bmp.close) bmp.close();
+        const newState = stateFromPlacementBoard(board, turnInfo.turn);
+        overlay.remove();
+        if (activeTab === 'review' && analyzing) backToReviewHub(true);
+        if (activeTab !== 'review') setTab('review');
+        startFreeAnalysis(newState, { fromImage: true, flipped: orientation === 'black' });
+        const sideName = turnInfo.turn === 'b' ? 'Black' : 'White';
+        let msg = 'Position loaded from image. ' + sideName + ' to move';
+        if (turnInfo.how === 'check') msg += ' (in check).';
+        else if (turnInfo.how === 'highlight') msg += ' (from the last-move highlight).';
+        else if (turnInfo.how === 'moves') msg += ' (the other side has no legal moves).';
+        else msg += ' (use the Side to move button if this is wrong).';
+        if (!scan.reliable) msg += ' Check the pieces: the image was not fully clear.';
+        note = msg;
+        render();
+    } catch (err) {
+        overlay.remove();
+        if (bmp && bmp.close) bmp.close();
+        showImportError('Could not read the image. Try a clearer screenshot of the board.');
+    }
+}
+
+screenshotBtn.addEventListener('click', () => {
+    warmUpScreenshotRecognizer();
+    screenshotInput.click();
+});
+screenshotInput.addEventListener('change', () => {
+    const file = screenshotInput.files && screenshotInput.files[0];
+    screenshotInput.value = '';
+    if (file) importPositionImage(file);
+});
+screenshotCard.addEventListener('pointerenter', warmUpScreenshotRecognizer);
+screenshotCard.addEventListener('focusin', warmUpScreenshotRecognizer);
+for (const ev of ['dragenter', 'dragover']) {
+    screenshotCard.addEventListener(ev, (e) => {
+        e.preventDefault();
+        screenshotCard.classList.add('dragover');
+    });
+}
+screenshotCard.addEventListener('dragleave', (e) => {
+    if (!screenshotCard.contains(e.relatedTarget)) screenshotCard.classList.remove('dragover');
+});
+screenshotCard.addEventListener('drop', (e) => {
+    e.preventDefault();
+    screenshotCard.classList.remove('dragover');
+    const files = e.dataTransfer && e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    const file = files.find((f) => f.type && f.type.startsWith('image/'));
+    if (file) importPositionImage(file);
+    else setScreenshotNote('Drop an image file to read a position.');
+});
+
+// Paste a screenshot anywhere in the app to read it and open it on the analysis board.
+document.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (!cd || !cd.items) return;
+    for (const item of Array.from(cd.items)) {
+        if (item.type && item.type.startsWith('image/')) {
+            const file = item.getAsFile();
+            if (file) {
+                e.preventDefault();
+                importPositionImage(file);
+                return;
+            }
+        }
+    }
+});
 
 window.addEventListener('beforeunload', saveGame);
 document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
