@@ -1,0 +1,43 @@
+name: assemble
+on:
+  push:
+    paths:
+      - .push.go
+permissions:
+  contents: write
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: apply
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | base64 -d | gunzip > /tmp/apply.patch
+          echo "cd8324b2ebf6a062d17e1e34cd87136fb64996cee6f8307f51ce032d53d9275e  /tmp/apply.patch" | sha256sum -c
+          git apply --unidiff-zero --whitespace=nowarn /tmp/apply.patch
+          test "$(git hash-object index.html)" = "5a3bb402f02906fe90c04292e120de382f92112a"
+          test "$(git hash-object README.md)" = "e7a2212cba39b197f1913d1d3fb953d9c18cbcbe"
+          mkdir -p vendor/fenshot
+          curl -sSfL https://registry.npmjs.org/@scoriiu/fenshot/-/fenshot-0.1.6.tgz -o /tmp/f.tgz
+          mkdir -p /tmp/f && tar xzf /tmp/f.tgz -C /tmp/f
+          cp /tmp/f/package/dist/detect.js /tmp/f/package/dist/tiles.js /tmp/f/package/dist/fen.js /tmp/f/package/dist/compose.js /tmp/f/package/dist/recognize.js vendor/fenshot/
+          cp /tmp/f/package/model/chess-tiles-v2.onnx vendor/fenshot/
+          cp /tmp/f/package/LICENSE vendor/fenshot/LICENSE
+          sed -i 's|from "./detect"|from "./detect.js"|; s|from "./tiles"|from "./tiles.js"|; s|from "./fen"|from "./fen.js"|; s|import("onnxruntime-web/wasm")|import("../ort.wasm.min.js")|; s|ort.env.wasm.wasmPaths = options.wasmPaths;|ort.env.wasm.wasmPaths = options.wasmPaths;\n                ort.env.wasm.numThreads = 1;|' vendor/fenshot/recognize.js
+          curl -sSfL https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-1.31.1.tgz -o /tmp/o.tgz
+          mkdir -p /tmp/o && tar xzf /tmp/o.tgz -C /tmp/o
+          cp /tmp/o/package/dist/ort.wasm.min.mjs vendor/ort.wasm.min.js
+          cp /tmp/o/package/dist/ort-wasm-simd-threaded.mjs vendor/ort-wasm-simd-threaded.js
+          cp /tmp/o/package/dist/ort-wasm-simd-threaded.wasm vendor/ort-wasm-simd-threaded.wasm
+          echo "bbd493367d0e4491903631f40e6da25de8b1b41bf68d7749176f390b654f77a4  vendor/fenshot/recognize.js" | sha256sum -c
+          echo "883f6a8e639e6d6b6399b3fda0508ad772e3c6f9cefa2e678a13f27b9fa6248d  vendor/fenshot/chess-tiles-v2.onnx" | sha256sum -c
+          echo "c21d9c326d453a4a61398270c804d5979e118540597cb0c07f7b3d64e6098234  vendor/ort.wasm.min.js" | sha256sum -c
+          echo "30ed0b5cd1182ede931fea448afb567d4dc705ec957af09f108a2be5f770dac3  vendor/ort-wasm-simd-threaded.js" | sha256sum -c
+          echo "4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d  vendor/ort-wasm-simd-threaded.wasm" | sha256sum -c
+          git add index.html README.md vendor
+          git rm -q .push.b64.* .push.go
+          git config user.name GalaxyBuild
+          git config user.email wriddhinandan@gmail.com
+          git commit -m "Import a chess position from a screenshot"
+          git push origin HEAD:main
