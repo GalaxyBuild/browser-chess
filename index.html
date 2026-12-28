@@ -662,26 +662,67 @@ body.piece-dragging * {
     white-space: nowrap;
 }
 
-.analysis-line {
+.engine-lines {
     margin: 0 0 10px;
-    min-height: 1.2em;
-    font-size: 0.84rem;
-    color: var(--text);
-    line-height: 1.5;
+    padding: 8px 10px;
+    background: var(--panel-2);
+    border-radius: 10px;
 }
 
-.analysis-line:empty {
+.engine-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+}
+
+.engine-depth {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+}
+
+.engine-line-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.engine-line-list:empty {
     display: none;
 }
 
-.line-label {
-    display: inline-block;
-    margin-right: 8px;
-    font-size: 0.68rem;
-    font-weight: 700;
+.engine-line {
+    display: grid;
+    grid-template-columns: 46px minmax(0, 1fr);
+    gap: 8px;
+    font-size: 0.8rem;
     color: var(--muted);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+}
+
+.engine-line.top {
+    color: var(--text);
+}
+
+.engine-eval {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.engine-line.top .engine-eval {
+    color: var(--accent);
+}
+
+.engine-moves {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 .analysis-actions {
@@ -1660,7 +1701,10 @@ body.piece-dragging * {
                         <h2>Game analysis</h2>
                         <div id="analysisAccuracy" class="accuracy-grid"></div>
                         <div id="analysisSummary" class="analysis-summary"></div>
-                        <p id="analysisLine" class="analysis-line"></p>
+                        <div id="engineLines" class="engine-lines" hidden>
+                            <div class="engine-head"><span>Stockfish</span><span id="engineDepth" class="engine-depth"></span></div>
+                            <div id="engineLineList" class="engine-line-list"></div>
+                        </div>
                         <div id="analysisList" class="analysis-list"></div>
                         <div class="analysis-actions">
                             <button id="analysisFlipBtn" class="tool-btn" type="button">Flip board</button>
@@ -1967,7 +2011,12 @@ const analysisListEl = document.getElementById('analysisList');
 const analysisBackBtn = document.getElementById('analysisBackBtn');
 const analysisFlipBtn = document.getElementById('analysisFlipBtn');
 const analysisStartBtn = document.getElementById('analysisStartBtn');
-const analysisLineEl = document.getElementById('analysisLine');
+const engineLinesEl = document.getElementById('engineLines');
+const engineLineListEl = document.getElementById('engineLineList');
+const engineDepthEl = document.getElementById('engineDepth');
+const ENGINE_LINES = 3;          // top engine moves shown for a reviewed position
+const ENGINE_LINES_MOVES = 12;   // moves shown in each engine line
+let engineLinesKey = '';
 const openingNameEl = document.getElementById('openingName');
 const takebackBtn = document.getElementById('takebackBtn');
 const soundToggleBtn = document.getElementById('soundToggleBtn');
@@ -3128,7 +3177,7 @@ function clearGameState() {
     analysisListEl.innerHTML = '';
     analysisAccuracyEl.innerHTML = '';
     analysisSummaryEl.textContent = '';
-    analysisLineEl.textContent = '';
+    clearEngineLines();
     syncReviewCard();
     document.querySelectorAll('.promotion-overlay').forEach(el => el.remove());
 }
@@ -4209,7 +4258,7 @@ function startFreeAnalysis(baseState) {
     legalForSelected = [];
     pendingPromotion = null;
     note = '';
-    analysisLineEl.textContent = '';
+    clearEngineLines();
     updateTabUi();
     render();
     updateButtons();
@@ -4532,7 +4581,7 @@ function onStockfishLine(line) {
         const multi = multiMatch ? +multiMatch[1] : 1;
         const prev = job.lines[multi - 1];
         if (!prev || depth >= prev.depth) {
-            job.lines[multi - 1] = { depth, white, move: pv && pv[0] ? pv[0] : null };
+            job.lines[multi - 1] = { depth, white, move: pv && pv[0] ? pv[0] : null, pv: pv || [] };
         }
         if (multi !== 1) return;
     }
@@ -4545,7 +4594,7 @@ function onStockfishLine(line) {
         evalShownDepth = depth;
         evalShownScore = white;
         paintEvalBar(white);
-        if (job.state && inReview()) showLiveBestLine(job.state, job.lastPv);
+        if (job.multipv > 1) showLiveEngineLines(job);
         if (depth >= job.depth && !job.stopSent) {
             job.stopSent = true;
             stockfish.postMessage('stop');
@@ -4614,22 +4663,49 @@ function pvToSAN(baseState, uciMoves, maxMoves) {
     return out.join(' ');
 }
 
-// Show the engine's best line in the analysis card while the eval bar searches a variation.
-function showLiveBestLine(baseState, pv) {
-    if (freeAnalysis || editorMode) return;
-    if (!inReview() || analysisLine.length === 0) return;
-    setBestLineText(pvToSAN(baseState, pv, 8));
+// Live Stockfish lines for the position on the board: the top moves found so
+// far, with their evaluation. They update as the search goes deeper.
+function showLiveEngineLines(job) {
+    if (!job.state || !job.lines) return;
+    const lines = [];
+    for (const l of job.lines) {
+        if (!l || !l.pv || l.pv.length === 0) continue;
+        const san = pvToSAN(job.state, l.pv, ENGINE_LINES_MOVES);
+        if (san) lines.push({ white: l.white, san });
+    }
+    if (lines.length === 0) return;
+    const key = lines.map(l => formatEval(l.white) + '|' + l.san).join('/') + '|' + job.shownDepth;
+    if (key === engineLinesKey) return;
+    engineLinesKey = key;
+    renderEngineLines(lines, job.shownDepth);
 }
 
-// Show the engine line with a small label in front.
-function setBestLineText(line) {
-    analysisLineEl.innerHTML = '';
-    if (!line) return;
-    const label = document.createElement('span');
-    label.className = 'line-label';
-    label.textContent = 'Best line';
-    analysisLineEl.appendChild(label);
-    analysisLineEl.appendChild(document.createTextNode(line));
+function renderEngineLines(lines, depth) {
+    engineLineListEl.innerHTML = '';
+    lines.forEach((line, i) => {
+        const row = document.createElement('div');
+        row.className = 'engine-line' + (i === 0 ? ' top' : '');
+        const ev = document.createElement('span');
+        ev.className = 'engine-eval';
+        ev.textContent = formatEval(line.white);
+        const moves = document.createElement('span');
+        moves.className = 'engine-moves';
+        moves.textContent = line.san;
+        moves.title = line.san;
+        row.appendChild(ev);
+        row.appendChild(moves);
+        engineLineListEl.appendChild(row);
+    });
+    engineDepthEl.textContent = depth > 0 ? 'depth ' + depth : '';
+    engineLinesEl.hidden = false;
+}
+
+// Clear the engine lines. With "searching" the block shows a short waiting note.
+function clearEngineLines(searching) {
+    engineLinesKey = '';
+    engineLineListEl.innerHTML = '';
+    engineDepthEl.textContent = searching ? 'thinking...' : '';
+    engineLinesEl.hidden = !searching;
 }
 
 // Ask the engine for the computer's move at a strong level. Resolves with { bestmove }.
@@ -4654,12 +4730,16 @@ function requestEngineMove(shown, level) {
 // Ask the engine for the evaluation of a position on the board. If a search is
 // running, stop it first, so the new position starts right away.
 function requestStockfish(shown) {
+    // In the game review the search also shows the top engine lines.
+    const withLines = inReview() && !freeAnalysis && !editorMode;
     const job = {
         fen: toFEN(shown),
         turn: shown.turn,
         depth: SF_DEPTH,
         mode: 'bar',
         skill: 20,
+        multipv: withLines ? ENGINE_LINES : 1,
+        lines: [],
         shownDepth: 0,
         lastWhite: 0,
         lastPv: null,
@@ -4672,6 +4752,7 @@ function requestStockfish(shown) {
     evalRunning = true;
     evalDone = false;
     stopBarJob();
+    if (withLines) clearEngineLines(true);
     sfStartNext();
 }
 
@@ -4810,6 +4891,7 @@ function updateEvalBar() {
         pauseEval();
         stopStockfish();
         evalKey = null;
+        clearEngineLines();
         return;
     }
     // No board on screen (the Play options page or the Review hub): no search.
@@ -4817,33 +4899,10 @@ function updateEvalBar() {
         pauseEval();
         stopStockfish();
         evalKey = null;
+        clearEngineLines();
         return;
     }
-    // In the game analysis, show the evaluation that the analysis already found for
-    // the position on the board: the starting position, a move position or the final
-    // position. No new search is needed.
-    if (analysisRows.length > 0 && !analyzing && analysisLine.length === 0 && analysisEvalsWhite && analysisEvalsWhite.length > 0) {
-        const ply = viewState ? viewPly : gameMoves.length;
-        const cp = ply >= 0 && ply < analysisEvalsWhite.length ? analysisEvalsWhite[ply] : null;
-        if (cp !== null && cp !== undefined) {
-            const analysisKey = 'analysis:' + ply;
-            pauseEval();
-            stopStockfish();
-            if (analysisKey !== evalKey) {
-                evalKey = analysisKey;
-                evalShownScore = cp;
-                evalShownDepth = analysisDepthUsed;
-                paintEvalBar(cp);
-            }
-            evalDone = true;
-            evalRunning = false;
-            evalBarEl.dataset.depth = String(evalShownDepth);
-            updateBestLineText();
-            return;
-        }
-    } else if (!inReview()) {
-        analysisLineEl.textContent = '';
-    }
+    if (!inReview()) clearEngineLines();
     const shown = viewState || state;
     const key = hashState(shown) + ':' + shown.turn;
     const changed = key !== evalKey;
@@ -4878,6 +4937,7 @@ function updateEvalBar() {
             evalDone = true;
             evalRunning = false;
             paintEvalBar(cp);
+            clearEngineLines();
         }
         evalBarEl.dataset.depth = String(evalShownDepth);
         return;
@@ -5152,6 +5212,7 @@ analyzeBtn.addEventListener('click', () => {
     analysisListEl.innerHTML = '';
     analysisAccuracyEl.innerHTML = '';
     analysisSummaryEl.textContent = 'Analyzing...';
+    clearEngineLines();
     render();
     updateButtons();
     const finish = () => {
@@ -5223,8 +5284,8 @@ analyzeBtn.addEventListener('click', () => {
 function renderAnalysis() {
     analysisListEl.innerHTML = '';
     const counts = {
-        w: { brilliant: 0, blunder: 0, miss: 0, mistake: 0, inaccuracy: 0, book: 0 },
-        b: { brilliant: 0, blunder: 0, miss: 0, mistake: 0, inaccuracy: 0, book: 0 }
+        w: { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, tricky: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 },
+        b: { brilliant: 0, best: 0, excellent: 0, good: 0, book: 0, tricky: 0, inaccuracy: 0, mistake: 0, miss: 0, blunder: 0 }
     };
     analysisRows.forEach((row, index) => {
         const mover = index % 2 === 0 ? 'w' : 'b';
@@ -5299,7 +5360,11 @@ function renderAnalysis() {
         const c = counts[side];
         const chips = [
             [c.brilliant, 'brilliant', 'Brilliant', 'Brilliant'],
+            [c.best, 'best', 'Best', 'Best'],
+            [c.excellent, 'excellent', 'Excellent', 'Excellent'],
+            [c.good, 'good', 'Good', 'Good'],
             [c.book, 'book', 'Book move', 'Book moves'],
+            [c.tricky, 'tricky', 'Tricky', 'Tricky'],
             [c.inaccuracy, 'inaccuracy', 'Inaccuracy', 'Inaccuracies'],
             [c.mistake, 'mistake', 'Mistake', 'Mistakes'],
             [c.miss, 'miss', 'Miss', 'Misses'],
@@ -5355,18 +5420,6 @@ function reviewNote() {
     return text;
 }
 
-// Show the best line for the reviewed position: the line the analysis found, or
-// the live line while a variation is on the board.
-function updateBestLineText() {
-    if (!inReview()) {
-        analysisLineEl.textContent = '';
-        return;
-    }
-    if (analysisLine.length > 0) return; // the live eval bar updates it
-    const ply = viewState ? viewPly : gameMoves.length;
-    setBestLineText(analysisLines[ply] || '');
-}
-
 // Replay the game up to `plies` moves and show that position on the board.
 function showAnalysisPosition(plies) {
     viewPly = Math.max(0, Math.min(gameMoves.length, plies));
@@ -5377,7 +5430,6 @@ function showAnalysisPosition(plies) {
     note = reviewNote();
     render();
     renderAnalysis();
-    updateBestLineText();
 }
 
 // Play a move on the analysis board. It is a variation only; the game does not change.
@@ -5431,7 +5483,6 @@ function popVariation() {
     note = reviewNote();
     render();
     if (!freeAnalysis) renderAnalysis();
-    updateBestLineText();
 }
 
 analysisBackBtn.addEventListener('click', () => {
@@ -5442,7 +5493,6 @@ analysisBackBtn.addEventListener('click', () => {
     note = '';
     render();
     if (analysisRows.length > 0) renderAnalysis();
-    updateBestLineText();
 });
 
 analysisStartBtn.addEventListener('click', () => {
@@ -5480,7 +5530,6 @@ document.addEventListener('keydown', e => {
         note = '';
         render();
         renderAnalysis();
-        updateBestLineText();
         return;
     }
     const next = Math.max(0, Math.min(gameMoves.length, current + step));
