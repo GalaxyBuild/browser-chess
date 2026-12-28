@@ -131,6 +131,8 @@ function isKingInCheck(board, color) {
 
 // All pseudo-legal moves for the piece on square (r, c). Ignores check.
 // opts.ownCapture also lists moves onto the mover's own pieces (premove recaptures).
+// opts.pawnCapture also lists pawn captures onto empty squares (premoves: the
+// other side may move a piece onto that square, or the capture is just dropped).
 // opts.relaxCastle lists castling moves even when a square is attacked now
 // (the attack may go away after the opponent's move).
 function pseudoMovesForPiece(state, r, c, opts) {
@@ -138,6 +140,7 @@ function pseudoMovesForPiece(state, r, c, opts) {
     const piece = board[r][c];
     if (!piece) return [];
     const ownCapture = !!(opts && opts.ownCapture);
+    const pawnCapture = !!(opts && opts.pawnCapture);
     const relaxCastle = !!(opts && opts.relaxCastle);
     const moves = [];
     const add = (tr, tc, extra) => {
@@ -189,6 +192,15 @@ function pseudoMovesForPiece(state, r, c, opts) {
                 }
             } else if (isEnPassant) {
                 moves.push({ from: { r, c }, to: { r: tr, c: tc }, enPassant: true });
+            } else if (pawnCapture) {
+                // Premove: the target square is empty now, but a piece may move there.
+                if (tr === promoRow) {
+                    for (const p of ['q', 'r', 'b', 'n']) {
+                        moves.push({ from: { r, c }, to: { r: tr, c: tc }, promotion: p });
+                    }
+                } else {
+                    moves.push({ from: { r, c }, to: { r: tr, c: tc } });
+                }
             }
         }
         return moves;
@@ -395,7 +407,8 @@ function legalMoves(state, color, opts) {
 // left out, because the enemy king moves out of check on its own turn.
 // Castling is listed as long as the king and rook have the right and the path is
 // empty. A recapture onto an own piece is listed when the other side attacks
-// that piece now, so the other side may take it on this turn.
+// that piece now, so the other side may take it on this turn. A pawn capture is
+// listed even when the target square is empty now: a piece may move there.
 function premoveLegalMoves(state) {
     const moveColor = state.turn === 'w' ? 'b' : 'w';
     const enemy = state.turn;
@@ -408,7 +421,7 @@ function premoveLegalMoves(state) {
         fullmove: state.fullmove,
         history: state.history
     };
-    return legalMoves(pseudo, moveColor, { ownCapture: true, relaxCastle: true }).filter(m => {
+    return legalMoves(pseudo, moveColor, { ownCapture: true, relaxCastle: true, pawnCapture: true }).filter(m => {
         const target = state.board[m.to.r][m.to.c];
         if (target && target.type === 'k') return false;
         if (target && target.color === moveColor) {

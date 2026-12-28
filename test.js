@@ -884,7 +884,10 @@ assert.ok(!untimedPgn.includes('TimeControl'));
 // 58. Premove targets: the moves for the side that is not to move.
 s = createInitialState();
 let pre = premoveLegalMoves(s);
-assert.strictEqual(pre.length, 20, 'Black can premove any of the 20 first moves at the start');
+for (const [fr, fc, tr, tc] of [[1, 0, 2, 0], [1, 0, 3, 0], [1, 1, 2, 1], [1, 1, 3, 1], [1, 2, 2, 2], [1, 2, 3, 2], [1, 3, 2, 3], [1, 3, 3, 3], [1, 4, 2, 4], [1, 4, 3, 4], [1, 5, 2, 5], [1, 5, 3, 5], [1, 6, 2, 6], [1, 6, 3, 6], [1, 7, 2, 7], [1, 7, 3, 7], [0, 1, 2, 0], [0, 1, 2, 2], [0, 6, 2, 7], [0, 6, 2, 5]]) {
+    assert.ok(pre.some(m => m.from.r === fr && m.from.c === fc && m.to.r === tr && m.to.c === tc), 'every first move is a premove at the start');
+}
+assert.strictEqual(pre.length, 34, 'the 20 first moves plus 14 pawn capture squares are premoves at the start');
 assert.ok(pre.some(m => m.from.r === 1 && m.from.c === 4 && m.to.r === 3 && m.to.c === 4), 'e7e5 is a premove at the start');
 assert.ok(pre.every(m => s.board[m.from.r][m.from.c].color === 'b'), 'at the start the premover is Black');
 // While Black is to move, White can premove a capture of a piece that may move away.
@@ -971,6 +974,42 @@ pre = premoveLegalMoves(s);
 assert.ok(isAttacked(s.board, 4, 4, 'b'), 'e4 is attacked by the Black pawn');
 assert.ok(pre.some(m => m.from.r === 5 && m.from.c === 3 && m.to.r === 4 && m.to.c === 4), 'dxe4 is a premove recapture');
 assert.ok(!pre.some(m => m.to.r === 0 && m.to.c === 4), 'no premove onto the enemy king');
+// 61b. Pawn capture premoves: the diagonal square is empty now, but a piece may move there.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' }; // White pawn e4
+pre = premoveLegalMoves(s);
+assert.ok(pre.some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 3), 'exd5 is a premove onto an empty square');
+assert.ok(pre.some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 5), 'exf5 is a premove onto an empty square');
+assert.ok(!pre.some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 2 && m.to.c === 4), 'a pawn does not premove a push onto a square it cannot reach');
+// The capture plays when the other side moves a piece onto that square.
+s.board[2][7] = { type: 'n', color: 'b' }; // Black knight h6
+move(s, 2, 7, 3, 5); // ...Nf5
+assert.ok(legalMoves(s).some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 5), 'exf5 is legal after ...Nf5');
+// If nothing moves there, the premove target stays empty and the move is not legal.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' };
+assert.ok(!legalMoves(s, 'w').some(m => m.to.r === 3 && m.to.c === 5), 'exf5 is not a real move onto an empty square');
+// A pawn on the last rank before promotion premoves a capture with promotion choices.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[1][1] = { type: 'p', color: 'w' }; // White pawn b7
+pre = premoveLegalMoves(s);
+const promoPre = pre.filter(m => m.from.r === 1 && m.from.c === 1 && m.to.r === 0 && m.to.c === 2);
+assert.strictEqual(promoPre.length, 4, 'bxc8 premove has the four promotion choices');
+assert.ok(promoPre.every(m => m.promotion), 'each bxc8 premove carries a promotion piece');
+// A pawn capture premove onto an own piece that is not attacked is left out.
+s = emptyState('b');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[4][4] = { type: 'p', color: 'w' };
+s.board[3][5] = { type: 'n', color: 'w' }; // own knight f5, not attacked
+pre = premoveLegalMoves(s);
+assert.ok(!pre.some(m => m.from.r === 4 && m.from.c === 4 && m.to.r === 3 && m.to.c === 5), 'no premove capture onto a safe own piece');
 
 // 59. Engine time budget in clock games: strong levels think fast in bullet and keep time.
 assert.strictEqual(engineClockBudget(500, 60000, 0), 500, 'never more than the level time limit');
