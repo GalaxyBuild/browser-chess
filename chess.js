@@ -1400,6 +1400,21 @@ function sacrificeOffer(state, move) {
         .some(o => !hadTemptingCapture(state, o.move));
 }
 
+// True for a simple recapture: the move takes an enemy piece on the square where
+// the other side just moved, and no other legal move can take on that square.
+function simpleRecapture(state, move, prevMove) {
+    if (!state || !move || !move.to || !prevMove || !prevMove.to) return false;
+    if (move.to.r !== prevMove.to.r || move.to.c !== prevMove.to.c) return false;
+    const target = state.board[move.to.r][move.to.c];
+    if (!target || target.color === state.turn) return false;
+    const takes = legalMoves(state).filter(m => {
+        if (!m.to || m.to.r !== move.to.r || m.to.c !== move.to.c) return false;
+        const t = state.board[m.to.r][m.to.c];
+        return (t && t.color !== state.turn) || !!m.enPassant;
+    });
+    return takes.length <= 1;
+}
+
 // True when `reply` (a capture by the other side from the position after the
 // judged move) was already a tempting capture in `state`, the position before
 // that move. See temptingReplies.
@@ -1457,6 +1472,9 @@ function trapCandidates(state, move, limit) {
 // -100. So a +8 move is not Great when the next best move is +3 or +4, because
 // both keep a win. `extra.secondBest` is the mover's evaluation after the best
 // other legal move.
+// A simple recapture is never Great: when the move takes back on the square the
+// other side just moved to, and no other legal move can take back there, the
+// move is obvious. `extra.recapture` skips the Great label.
 // Tricky: a move that is not brilliant, with loss up to 50 and at least an equal
 // game, that sets a trap: a capture for the other side that looks good (it wins
 // material by the static count) is bad for them by at least 300. It does not
@@ -1483,7 +1501,7 @@ function moveLabel(loss, wasBest, inBook, extra) {
         if (!hadMate && before >= LABEL_WIN && after < LABEL_WIN_GONE && loss >= LABEL_INACCURACY) return 'Miss';
     }
     if (extra.sacrifice && loss <= LABEL_EXCELLENT && after >= -LABEL_EXCELLENT && before < LABEL_BRILLIANT_MAX_BEFORE) return 'Brilliant';
-    if (wasBest && !inBook && loss <= LABEL_EXCELLENT && typeof extra.secondBest === 'number') {
+    if (wasBest && !inBook && !extra.recapture && loss <= LABEL_EXCELLENT && typeof extra.secondBest === 'number') {
         const second = extra.secondBest;
         let onlyBand = false;
         if (after >= LABEL_WIN) onlyBand = second < LABEL_WIN;
@@ -1585,6 +1603,7 @@ function analyzeGame(moves, depth) {
     let before = searchBestMove(s, level);
     const rows = [];
     const played = [];
+    let prevMove = null;
     for (const move of moves) {
         const legal = legalMoves(s);
         const legalMove = legal.find(m => sameMove(m, move));
@@ -1625,13 +1644,15 @@ function analyzeGame(moves, depth) {
                 if (trapEval === null || moverEval > trapEval) trapEval = moverEval;
             }
         }
+        const recapture = simpleRecapture(s, legalMove, prevMove);
         const label = moveLabel(loss, wasBest, inBook, {
-            before: beforeForMover, after: afterForMover, sacrifice, trapEval
+            before: beforeForMover, after: afterForMover, sacrifice, trapEval, recapture
         });
 
         const evalWhite = mover === 'w' ? afterForMover : -afterForMover;
         rows.push({ move: legalMove, san, evalWhite, loss, label });
 
+        prevMove = legalMove;
         s = next;
         before = afterResult || { move: null, score: -afterForMover };
     }
@@ -1882,7 +1903,7 @@ if (typeof module !== 'undefined' && module.exports) {
         FILES, inside, cloneBoard, createInitialBoard, createInitialState,
         findKing, isKingInCheck, isAttacked, pseudoMovesForPiece, applyMove,
         legalMoves, makeMove, premoveLegalMoves, toSAN, getStatus, positionKey,
-        temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
+        temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain, simpleRecapture,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
         OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN, toTreePGN,

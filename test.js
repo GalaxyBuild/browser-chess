@@ -8,7 +8,7 @@ const {
     analyzeGame, moveLabel, computeAccuracy, toSAN, OPENING_BOOK, openingNameFor, toPGN, parsePGN, toTreePGN,
     TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo,
     premoveLegalMoves, engineClockBudget, isAttacked,
-    temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain,
+    temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain, simpleRecapture,
     MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
     quietMoveStats, pickHumanMove
 } = require('./chess.js');
@@ -747,6 +747,19 @@ assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500 }), 'Best
 assert.strictEqual(moveLabel(0, true, true, { before: 100, after: 500, secondBest: 50 }), 'Book', 'Book comes before Great');
 assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 100, sacrifice: true, secondBest: -400 }), 'Brilliant', 'Brilliant comes before Great');
 assert.strictEqual(moveLabel(0, true, false, { before: 500, after: 500, sacrifice: true, secondBest: 50 }), 'Great', 'a winning only-move sacrifice is Great');
+// A simple recapture is not Great, even when it is the only move that keeps its band.
+assert.strictEqual(moveLabel(0, true, false, { before: 100, after: 100, secondBest: -400, recapture: true }), 'Best', 'a simple recapture is only Best');
+s = emptyState('w');
+s.board[7][4] = { type: 'k', color: 'w' };
+s.board[0][4] = { type: 'k', color: 'b' };
+s.board[6][1] = { type: 'p', color: 'w' }; // b2 pawn
+s.board[5][2] = { type: 'n', color: 'b' }; // c3 knight, just moved there
+const prevKnight = { from: { r: 3, c: 2 }, to: { r: 5, c: 2 } };
+const recaptureMove = { from: { r: 6, c: 1 }, to: { r: 5, c: 2 } };
+assert.strictEqual(simpleRecapture(s, recaptureMove, prevKnight), true, 'bxc3 is a simple recapture');
+s.board[7][2] = { type: 'q', color: 'w' }; // Qc1 can also take on c3
+assert.strictEqual(simpleRecapture(s, recaptureMove, prevKnight), false, 'two recaptures on the square is not simple');
+assert.strictEqual(simpleRecapture(s, { from: { r: 6, c: 1 }, to: { r: 5, c: 1 } }, prevKnight), false, 'a pawn push is not a recapture');
 assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 500 }), 'Tricky');
 assert.strictEqual(moveLabel(30, false, false, { before: 100, after: 70, sacrifice: true, trapEval: 200 }), 'Good', 'not Tricky when the capture is not bad');
 assert.strictEqual(moveLabel(10, false, false, { before: 100, after: 90, sacrifice: true, trapEval: 600 }), 'Brilliant', 'Brilliant comes before Tricky');

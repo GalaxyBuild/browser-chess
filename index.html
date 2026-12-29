@@ -7781,6 +7781,7 @@ function scheduleDgtClassify(node, beforeState, move, afterState) {
     const legal = legalMoves(startState);
     const legalMove = legal.find(m => sameMove(m, move));
     if (!legalMove) return;
+    const prevMove = node.parent && node.parent.move ? node.parent.move : null;
     const rec = {
         node,
         start: startState,
@@ -7789,6 +7790,7 @@ function scheduleDgtClassify(node, beforeState, move, afterState) {
         mover: startState.turn,
         inBook: isBookMove(freePath(node).map(n => n.san)),
         sacrifice: sacrificeOffer(startState, legalMove),
+        recapture: simpleRecapture(startState, legalMove, prevMove),
         seq: ++dgtClassifySeq,
         startedAt: performance.now(),
         beforeForMover: null,
@@ -7822,7 +7824,8 @@ function dgtClassifyLabelFor(rec) {
         before: rec.beforeForMover,
         after: rec.afterForMover,
         sacrifice: rec.sacrifice,
-        secondBest: rec.secondBest
+        secondBest: rec.secondBest,
+        recapture: rec.recapture
     });
 }
 
@@ -8992,8 +8995,11 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
         const wasBest = !!before.best && before.best === uciOf(playedMoves[i]);
         // Great: the best move is the only move that keeps the result. Ask the
         // engine for the top two moves of this position and compare them.
+        // A simple recapture is never Great.
         let secondBest = null;
-        const mightBeGreat = wasBest && !inBook && loss <= LABEL_EXCELLENT && afterForMover >= -LABEL_EXCELLENT &&
+        const prevMove = i > 0 ? playedMoves[i - 1] : null;
+        const recapture = simpleRecapture(s, playedMoves[i], prevMove);
+        const mightBeGreat = wasBest && !inBook && !recapture && loss <= LABEL_EXCELLENT && afterForMover >= -LABEL_EXCELLENT &&
             !(sacrifices[i] && beforeForMover < LABEL_BRILLIANT_MAX_BEFORE) && legalMoves(s).length > 1;
         if (mightBeGreat) {
             const playedUci = uciOf(playedMoves[i]);
@@ -9008,7 +9014,7 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
             }
         }
         const label = moveLabel(loss, wasBest, inBook, {
-            before: beforeForMover, after: afterForMover, sacrifice: sacrifices[i], trapEval: trapEvals[i], secondBest
+            before: beforeForMover, after: afterForMover, sacrifice: sacrifices[i], trapEval: trapEvals[i], secondBest, recapture
         });
         const bestLine = bestLines[i] ? bestLines[i].split(' ')[0] : '';
         rows.push({ move: playedMoves[i], san, evalWhite: after.white, loss, label, bestSan: bestLine, bestUci: before.best || null });
