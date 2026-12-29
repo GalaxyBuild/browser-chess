@@ -5,7 +5,7 @@ permissions:
 jobs:
   assemble:
     runs-on: ubuntu-latest
-    if: github.event.head_commit.message == 'Apply progressive DGT labels and live toggles'
+    if: github.event.head_commit.message == 'Apply progressive DGT labels and live toggles 2'
     steps:
       - uses: actions/checkout@v4
         with:
