@@ -300,13 +300,36 @@ select:disabled {
     justify-content: space-between;
     gap: 12px;
     padding: 10px 16px;
-    background: var(--panel);
-    border: 1px solid var(--line);
+    background: var(--clock-bg, var(--panel));
+    border: 1px solid var(--clock-line, var(--line));
     border-radius: 10px;
 }
 
+/* White's clock is light and Black's clock is dark, like the pieces. */
+.clock-box.clock-white {
+    --clock-bg: #eae7e0;
+    --clock-active-bg: #fbf9f4;
+    --clock-ink: #17150f;
+    --clock-name: #5d574c;
+    --clock-line: #cfc9be;
+    --clock-low: #b45309;
+    --clock-critical: #c62828;
+    --clock-idle: #8b8578;
+}
+
+.clock-box.clock-black {
+    --clock-bg: #101010;
+    --clock-active-bg: #24231f;
+    --clock-ink: #f3f0e8;
+    --clock-name: #a9a396;
+    --clock-line: #45423c;
+    --clock-low: #ffb74d;
+    --clock-critical: #e57373;
+    --clock-idle: #7d786e;
+}
+
 .clock-name {
-    color: var(--muted);
+    color: var(--clock-name, var(--muted));
     font-size: 0.9rem;
 }
 
@@ -315,27 +338,32 @@ select:disabled {
     font-size: 1.55rem;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
+    color: var(--clock-ink, inherit);
 }
 
 .clock-box.active {
     border-color: var(--accent);
-    background: #2a2d22;
+    background: var(--clock-active-bg, #2a2d22);
+}
+
+.clock-box.clock-white.active {
+    border-color: #5e8f31;
 }
 
 .clock-box.active .clock-name {
-    color: var(--text);
+    color: var(--clock-ink, var(--text));
 }
 
 .clock-box.low .clock-time {
-    color: #ffb74d;
+    color: var(--clock-low, #ffb74d);
 }
 
 .clock-box.critical .clock-time {
-    color: #e57373;
+    color: var(--clock-critical, #e57373);
 }
 
 .clock-box.idle .clock-time {
-    color: var(--muted);
+    color: var(--clock-idle, var(--muted));
 }
 
 .game-area {
@@ -665,8 +693,8 @@ body.piece-dragging * {
     align-items: center;
     flex-wrap: wrap;
     gap: 1px 2px;
-    min-height: 26px;
-    margin-bottom: 2px;
+    min-height: 19px;
+    margin-bottom: 0;
 }
 
 /* The taken pieces sit in one row and wrap to the next row when the panel is full. */
@@ -679,21 +707,21 @@ body.piece-dragging * {
 }
 
 .cap-icon {
-    width: 20px;
-    height: 20px;
+    width: 15px;
+    height: 15px;
 }
 
 .captured-lead {
-    margin-left: 4px;
+    margin-left: 3px;
     color: var(--muted);
-    font-size: 0.82rem;
+    font-size: 0.74rem;
     font-weight: 600;
 }
 
 .captured-label {
-    font-size: 0.8rem;
+    font-size: 0.74rem;
     color: var(--muted);
-    margin-right: 6px;
+    margin-right: 4px;
 }
 
 .opening-name {
@@ -1553,24 +1581,28 @@ body.piece-dragging * {
 /* While a Play game is on the board, JS (fitPlayBoard) sets --play-board so the
    status line, clocks, board, side panel and game buttons fit on one screen. */
 .app.in-game {
-    padding-bottom: 6px;
+    padding-bottom: 4px;
 }
 
 .app.in-game .site-footer {
     display: none;
 }
 
-.board-section[data-view="play"] .status-bar {
+.app.in-game .topbar {
     margin-bottom: 10px;
-    padding: 8px 14px;
+}
+
+.board-section[data-view="play"] .status-bar {
+    margin-bottom: 8px;
+    padding: 6px 14px;
 }
 
 .board-section[data-view="play"] .clock-bar {
-    margin-bottom: 10px;
+    margin-bottom: 8px;
 }
 
 .board-section[data-view="play"] .clock-box {
-    padding: 7px 14px;
+    padding: 6px 14px;
 }
 
 .board-section[data-view="play"] .clock-time {
@@ -1579,8 +1611,8 @@ body.piece-dragging * {
 
 .board-section[data-view="play"] .game-bar {
     width: 100%;
-    margin-top: 12px;
-    padding: 10px 12px;
+    margin-top: 8px;
+    padding: 8px 12px;
 }
 
 .board-section[data-view="play"] .board-wrap {
@@ -1595,6 +1627,8 @@ body.piece-dragging * {
 }
 
 .board-section[data-view="play"] .side-panel {
+    flex: 1 1 280px;
+    max-width: 340px;
     height: var(--play-board, 560px);
     max-height: var(--play-board, 560px);
     min-height: 0;
@@ -1604,6 +1638,11 @@ body.piece-dragging * {
 .board-section[data-view="play"] .side-panel .panel-card {
     flex: 0 0 auto;
     min-height: 0;
+    padding: 12px 14px;
+}
+
+.board-section[data-view="play"] .side-panel .panel-card h2 {
+    margin-bottom: 8px;
 }
 
 .board-section[data-view="play"] #playMovesCard {
@@ -2338,6 +2377,7 @@ body.piece-dragging * {
         order: 4;
         height: auto;
         max-height: none;
+        max-width: none;
         margin-top: 12px;
         overflow: visible;
     }
@@ -2635,11 +2675,11 @@ body.piece-dragging * {
             </section>
 
             <section class="clock-bar" id="clockBar" hidden>
-                <div class="clock-box" id="clockWhite">
+                <div class="clock-box clock-white" id="clockWhite">
                     <span class="clock-name" id="clockWhiteName">White</span>
                     <span class="clock-time" id="clockWhiteTime">0:00</span>
                 </div>
-                <div class="clock-box" id="clockBlack">
+                <div class="clock-box clock-black" id="clockBlack">
                     <span class="clock-name" id="clockBlackName">Black</span>
                     <span class="clock-time" id="clockBlackTime">0:00</span>
                 </div>
@@ -2647,11 +2687,11 @@ body.piece-dragging * {
             </section>
 
             <section class="clock-bar dgt-clock-bar" id="dgtClockBar" hidden aria-label="DGT clock">
-                <div class="clock-box" id="dgtClockWhite">
+                <div class="clock-box clock-white" id="dgtClockWhite">
                     <span class="clock-name" id="dgtClockWhiteName">White (DGT)</span>
                     <span class="clock-time" id="dgtClockWhiteTime">0:00</span>
                 </div>
-                <div class="clock-box" id="dgtClockBlack">
+                <div class="clock-box clock-black" id="dgtClockBlack">
                     <span class="clock-name" id="dgtClockBlackName">Black (DGT)</span>
                     <span class="clock-time" id="dgtClockBlackTime">0:00</span>
                 </div>
@@ -3357,16 +3397,16 @@ function fitPlayBoard() {
     const availH = Math.max(260, window.innerHeight - top - 14);
     const statusBar = boardSectionEl.querySelector('.status-bar');
     const clockBar = boardSectionEl.querySelector('.clock-bar');
-    let usedH = statusBar.offsetHeight + 10;
-    if (!clockBar.hidden) usedH += clockBar.offsetHeight + 10;
-    usedH += playGameBarEl.offsetHeight + 12;
+    let usedH = statusBar.offsetHeight + 8;
+    if (!clockBar.hidden) usedH += clockBar.offsetHeight + 8;
+    usedH += playGameBarEl.offsetHeight + 8;
     const areaH = availH - usedH;
     // Width for the board: remove the eval bar and, on wide screens, room for the side panel.
     const wrap = boardSectionEl.querySelector('.board-wrap');
     const evalBar = document.getElementById('evalBar');
     const wrapGap = parseFloat(getComputedStyle(wrap).columnGap) || 0;
     let availW = boardSectionEl.clientWidth - evalBar.offsetWidth - wrapGap;
-    if (window.matchMedia('(min-width: 821px)').matches) availW -= 280;
+    if (window.matchMedia('(min-width: 821px)').matches) availW -= 280 + 20;
     const size = Math.max(200, Math.min(Math.floor(areaH), Math.floor(availW), 760));
     boardSectionEl.style.setProperty('--play-board', size + 'px');
 }
