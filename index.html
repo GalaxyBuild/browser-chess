@@ -1071,6 +1071,7 @@ body.piece-dragging * {
     position: absolute;
     width: 12.5%;
     height: 12.5%;
+    container-type: size;
 }
 
 .move-tag-badge {
@@ -1079,6 +1080,8 @@ body.piece-dragging * {
     right: 2%;
     width: 21px;
     height: 21px;
+    width: clamp(13px, 30cqw, 22px);
+    height: clamp(13px, 30cqw, 22px);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1087,23 +1090,24 @@ body.piece-dragging * {
     background: #555;
     color: #fff;
     font-size: 10px;
+    font-size: clamp(8px, 12cqw, 10px);
     font-weight: 800;
     line-height: 1;
     letter-spacing: -0.04em;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
 }
 
-.move-tag.label-brilliant .move-tag-badge { background: #1fb8ad; color: #062623; }
-.move-tag.label-great .move-tag-badge { background: #4c8dff; color: #fff; }
-.move-tag.label-best .move-tag-badge { background: #6ba539; color: #fff; }
+.move-tag.label-brilliant .move-tag-badge { background: #26c2a3; color: #fff; }
+.move-tag.label-great .move-tag-badge { background: #3d8bfd; color: #fff; }
+.move-tag.label-best .move-tag-badge { background: #629b3d; color: #fff; }
 .move-tag.label-excellent .move-tag-badge { background: #5aa86f; color: #fff; }
 .move-tag.label-good .move-tag-badge { background: #7aa85a; color: #fff; }
-.move-tag.label-book .move-tag-badge { background: #c9853e; color: #fff; }
+.move-tag.label-book .move-tag-badge { background: #b5834a; color: #fff; }
 .move-tag.label-tricky .move-tag-badge { background: #9b6bbf; color: #fff; }
-.move-tag.label-inaccuracy .move-tag-badge { background: #e0b33a; color: #2b2100; }
-.move-tag.label-mistake .move-tag-badge { background: #e78632; color: #fff; }
-.move-tag.label-miss .move-tag-badge { background: #d9663d; color: #fff; }
-.move-tag.label-blunder .move-tag-badge { background: #d64a4a; color: #fff; }
+.move-tag.label-inaccuracy .move-tag-badge { background: #f7c631; color: #2b2100; }
+.move-tag.label-mistake .move-tag-badge { background: #ffa459; color: #2b2100; }
+.move-tag.label-miss .move-tag-badge { background: #ff7769; color: #2b2100; }
+.move-tag.label-blunder .move-tag-badge { background: #fa412d; color: #fff; }
 
 .dgt-toggles,
 .dgt-live-toggles {
