@@ -1683,6 +1683,9 @@ body.piece-dragging * {
     line-height: 1;
     cursor: pointer;
     touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
 }
 
 .nav-btn:hover:not(:disabled) {
@@ -4712,7 +4715,7 @@ function onPiecePointerDown(e, r, c) {
     document.body.appendChild(ghost);
     span.classList.add('drag-source');
     document.body.classList.add('piece-dragging');
-    dragging = { r, c, pointerId: e.pointerId, ghost, grabX: e.clientX - rect.left, grabY: e.clientY - rect.top, wasSelected, startX: e.clientX, startY: e.clientY, moved: false };
+    dragging = { r, c, pointerId: e.pointerId, pointerType: e.pointerType || 'mouse', ghost, grabX: e.clientX - rect.left, grabY: e.clientY - rect.top, wasSelected, startX: e.clientX, startY: e.clientY, moved: false };
     moveDragGhost(e.clientX, e.clientY);
 
     window.addEventListener('pointermove', onPointerDragMove);
@@ -4736,7 +4739,11 @@ function onPointerDragMove(e) {
         return;
     }
     moveDragGhost(e.clientX, e.clientY);
-    if (Math.abs(e.clientX - dragging.startX) > 4 || Math.abs(e.clientY - dragging.startY) > 4) {
+    // A tap on a touch screen wobbles a few pixels. The drag starts only after
+    // the pointer moves farther than that, so a tap still selects the piece (and
+    // a second tap can set a premove recapture on the piece that was picked).
+    const slop = dragging.pointerType === 'touch' ? 12 : 5;
+    if (Math.abs(e.clientX - dragging.startX) > slop || Math.abs(e.clientY - dragging.startY) > slop) {
         dragging.moved = true;
     }
 }
@@ -4804,8 +4811,9 @@ function onPointerDragEnd(e) {
         dragMoved = false;
         return;
     }
-    if (e.type === 'pointerup' && !moved && pos && pos.r === r && pos.c === c) {
-        // A click on the piece selects it, and a second click deselects it.
+    if (e.type === 'pointerup' && !moved) {
+        // A tap on the piece keeps it selected (the press selected it), also when
+        // the finger moved a little; a second tap on the selected piece deselects it.
         if (wasSelected) {
             selected = null;
             legalForSelected = [];
@@ -5442,6 +5450,72 @@ function maybeComputerMove() {
 // How many engine lines the computer looks at to choose its move like a human.
 const COMPUTER_CHOICE_LINES = 5;
 
+// Opening book for the computer. When the computer has White, it starts the game
+// with a book line, so it does not play the same first move every game. A move
+// that more book lines start with is more likely, but every book move can come
+// up. The first moves of the last games are remembered, so the same opening is
+// not played twice in a row. After its first book moves the computer plays on
+// with its normal search.
+const COMPUTER_BOOK_PLIES = 6;       // the computer follows the book for this many plies
+const COMPUTER_BOOK_MEMORY = 2;      // first moves that are not picked again right away
+const COMPUTER_BOOK_KEY = 'browser-chess-computer-openings-v1';
+
+function computerOpeningMemory() {
+    try {
+        const data = JSON.parse(localStorage.getItem(COMPUTER_BOOK_KEY) || '[]');
+        return Array.isArray(data) ? data.filter(san => typeof san === 'string') : [];
+    } catch (err) {
+        return [];
+    }
+}
+
+function rememberComputerOpening(san) {
+    const list = computerOpeningMemory();
+    list.unshift(san);
+    try { localStorage.setItem(COMPUTER_BOOK_KEY, JSON.stringify(list.slice(0, COMPUTER_BOOK_MEMORY))); } catch (err) {}
+}
+
+// A book move for the computer when it has White and is still in the opening,
+// or null when it is outside the book, past the first moves, or has Black.
+function pickComputerBookMove(shown) {
+    if (computerColor() !== 'w' || state.turn !== computerColor()) return null;
+    const history = shown.history || [];
+    if (history.length >= COMPUTER_BOOK_PLIES) return null;
+    const continuations = bookContinuations(history);
+    if (continuations.length === 0) return null;
+    const legal = legalMoves(shown);
+    const options = [];
+    for (const c of continuations) {
+        const move = legal.find(m => toSAN(shown, m, legal) === c.san);
+        if (move) options.push({ move, san: c.san, count: c.count });
+    }
+    if (options.length === 0) return null;
+    let pool = options;
+    if (history.length === 0) {
+        // First move of the game: skip the first moves of the last games when
+        // other moves are possible.
+        const recent = computerOpeningMemory();
+        const fresh = options.filter(o => !recent.includes(o.san));
+        if (fresh.length > 0) pool = fresh;
+    }
+    // Weight by the square root of the number of lines: the common moves come
+    // up more often, and the rarer (fun) openings still come up now and then.
+    let total = 0;
+    const weights = pool.map(o => {
+        const w = Math.max(1, Math.sqrt(o.count));
+        total += w;
+        return w;
+    });
+    let pick = Math.random() * total;
+    let chosen = pool[pool.length - 1];
+    for (let i = 0; i < pool.length; i++) {
+        pick -= weights[i];
+        if (pick <= 0) { chosen = pool[i]; break; }
+    }
+    if (history.length === 0) rememberComputerOpening(chosen.san);
+    return chosen.move;
+}
+
 // Pick and play the computer's move. Strong levels use Stockfish when it runs;
 // the other levels, and the fallback, use the built-in search. The think time
 // and the move choice follow a human player of the computer's rating: the time
@@ -5513,6 +5587,12 @@ async function playComputerMove(token) {
             play();
         }
     };
+    // Opening book: the computer opens with a varied book line when it has White.
+    const openingMove = pickComputerBookMove(state);
+    if (openingMove) {
+        finishWith(openingMove);
+        return;
+    }
     if (useEngine && level.random > 0 && Math.random() < level.random) {
         // Weak levels still play a random legal move now and then.
         const options = legalMoves(state);
@@ -6452,6 +6532,7 @@ function loadHistoryEntry(id) {
     clockLast = 0;
     updateClockDisplay();
     const restored = restoreStoredAnalysis(entry);
+    analysisFlipped = mode === 'pvc' && playerColor === 'b';
     note = restored ? 'Loaded an analyzed game from history.' : 'Loaded a game from history. Click Analyze game to review it.';
     playView = 'lobby';
     reviewView = 'game';
@@ -6667,7 +6748,9 @@ function showReviewView(view) {
 function openGameReview() {
     if (!isGameOver() || gameMoves.length === 0 || analyzing) return;
     leavePlayBrowse();
-    analysisFlipped = false;
+    // Start the review from the side the player had: Black stays at the bottom
+    // when the player played Black.
+    analysisFlipped = mode === 'pvc' && playerColor === 'b';
     viewState = null;
     viewPly = -1;
     analysisLine = [];
@@ -8571,6 +8654,9 @@ function requestStockfish(shown) {
     const cacheKey = barCacheKey(fen);
     const saved = withLines ? barCache.get(cacheKey) : null;
     const seeded = saved && Array.isArray(saved.lines) && saved.lines.some(l => l && l.pv && l.pv.length);
+    // Game review: start the search at the stored evaluation of this position,
+    // so the bar stays there until the engine finds a deeper answer.
+    const stored = withLines ? storedReviewEval() : null;
     // More MultiPV lines than legal moves adds nothing.
     const legalCount = withLines ? legalMoves(shown).length : 1;
     const multiPv = withLines ? Math.max(1, Math.min(ENGINE_LINES, legalCount)) : 1;
@@ -8583,8 +8669,8 @@ function requestStockfish(shown) {
         skill: 20,
         multipv: multiPv,
         lines: seeded ? saved.lines.map(l => (l && l.pv ? { depth: l.depth, white: l.white, move: l.move, pv: l.pv.slice() } : null)) : [],
-        shownDepth: seeded ? saved.depth : 0,
-        lastWhite: seeded ? saved.white : 0,
+        shownDepth: seeded ? saved.depth : (stored ? stored.depth : 0),
+        lastWhite: seeded ? saved.white : (stored ? stored.white : 0),
         lastPv: seeded && saved.lines[0] && saved.lines[0].pv ? saved.lines[0].pv.slice() : null,
         state: inReview() ? snapshotState(shown) : null,
         cacheKey: withLines ? cacheKey : null,
@@ -8738,6 +8824,20 @@ function startEval(shown) {
     step();
 }
 
+// White's evaluation of the position shown in the Game Review, from the stored
+// analysis: the position at viewPly, or the final position when the review shows
+// the end of the game. Returns { white, depth } or null when there is no stored
+// evaluation (a variation, or no analysis yet).
+function storedReviewEval() {
+    if (activeTab !== 'review' || freeAnalysis || editorMode || reviewView !== 'game') return null;
+    if (!Array.isArray(analysisEvalsWhite) || analysisEvalsWhite.length === 0) return null;
+    if (viewState && analysisLine.length > 0) return null;
+    const ply = viewState ? viewPly : gameMoves.length;
+    const cp = analysisEvalsWhite[ply];
+    if (typeof cp !== 'number' || !Number.isFinite(cp)) return null;
+    return { white: cp, depth: analysisDepthUsed || SF_ANALYSIS_DEPTH };
+}
+
 // Keep the bar up to date. When the position changes, a new search starts right away,
 // and the bar moves as soon as the engine finds a deeper answer. The search also runs
 // while the computer is thinking.
@@ -8776,6 +8876,14 @@ function updateEvalBar() {
         evalDone = false;
         evalStage = 0;
         evalShownDepth = 0;
+        // Game review: show the stored evaluation of this position at once, so
+        // the bar follows the move the player looks at.
+        const stored = storedReviewEval();
+        if (stored) {
+            evalShownScore = stored.white;
+            evalShownDepth = stored.depth;
+            paintEvalBar(stored.white);
+        }
     }
     if (sfAnalyzing) {
         pauseEval();
@@ -9088,7 +9196,7 @@ analyzeBtn.addEventListener('click', () => {
     analysisLines = [];
     analysisLine = [];
     analysisEngine = '';
-    analysisFlipped = false;
+    analysisFlipped = mode === 'pvc' && playerColor === 'b';
     viewState = null;
     viewPly = -1;
     reviewView = 'game';
@@ -9681,10 +9789,58 @@ function leavePlayBrowse() {
     return true;
 }
 
-reviewPrevBtn.addEventListener('click', () => stepReviewArrow('ArrowLeft'));
-reviewNextBtn.addEventListener('click', () => stepReviewArrow('ArrowRight'));
-reviewVarUpBtn.addEventListener('click', () => stepReviewArrow('ArrowUp'));
-reviewVarDownBtn.addEventListener('click', () => stepReviewArrow('ArrowDown'));
+// The arrow buttons below the board step through the moves. Press and hold a
+// button to keep stepping: the first step is at once, then the same step repeats
+// every 90 milliseconds until the finger or the pointer lifts.
+function bindHoldRepeat(btn, key) {
+    let delayTimer = null;
+    let repeatTimer = null;
+    let pressed = false;
+    let ignoreClickUntil = 0;
+    const stop = () => {
+        pressed = false;
+        if (delayTimer) { clearTimeout(delayTimer); delayTimer = null; }
+        if (repeatTimer) { clearInterval(repeatTimer); repeatTimer = null; }
+    };
+    const step = () => {
+        if (!pressed) return;
+        if (btn.disabled) { stop(); return; }
+        stepReviewArrow(key);
+    };
+    btn.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (btn.disabled) return;
+        // A pointer press makes the first step here, so the click that follows
+        // the release does not step a second time.
+        ignoreClickUntil = performance.now() + 500;
+        pressed = true;
+        try { btn.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+        step();
+        if (!pressed || btn.disabled) return;
+        delayTimer = setTimeout(() => {
+            delayTimer = null;
+            if (!pressed || btn.disabled) return;
+            repeatTimer = setInterval(step, 90);
+        }, 320);
+    });
+    btn.addEventListener('click', e => {
+        if (performance.now() < ignoreClickUntil) {
+            e.preventDefault();
+            return;
+        }
+        if (!btn.disabled) stepReviewArrow(key);
+    });
+    btn.addEventListener('pointerup', stop);
+    btn.addEventListener('pointercancel', stop);
+    btn.addEventListener('lostpointercapture', stop);
+    btn.addEventListener('contextmenu', e => e.preventDefault());
+    window.addEventListener('blur', stop);
+}
+for (const [btn, key] of [[reviewPrevBtn, 'ArrowLeft'], [reviewNextBtn, 'ArrowRight'],
+    [reviewVarUpBtn, 'ArrowUp'], [reviewVarDownBtn, 'ArrowDown']]) {
+    bindHoldRepeat(btn, key);
+}
 
 evalToggleBtn.addEventListener('click', () => {
     showEval = !showEval;

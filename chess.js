@@ -1242,6 +1242,25 @@ function isBookMove(sanMoves) {
     return BOOK_PREFIXES.has(sanMoves.join(' '));
 }
 
+// Book moves that can follow the SAN moves played so far, each with the number
+// of book lines that continue with it. Returns [] when the moves leave the book.
+function bookContinuations(sanMoves) {
+    const depth = sanMoves.length;
+    const counts = new Map();
+    for (const line of OPENING_BOOK) {
+        const moves = line.split(' ');
+        if (moves.length <= depth) continue;
+        let same = true;
+        for (let i = 0; i < depth; i++) {
+            if (moves[i] !== sanMoves[i]) { same = false; break; }
+        }
+        if (!same) continue;
+        const next = moves[depth];
+        counts.set(next, (counts.get(next) || 0) + 1);
+    }
+    return Array.from(counts, item => ({ san: item[0], count: item[1] }));
+}
+
 // Name of the opening for a list of SAN moves, for example "Sicilian Defense: Najdorf Variation".
 // Uses the longest move list that has a name. Returns '' when no opening matches.
 function openingNameFor(sanMoves) {
@@ -1906,7 +1925,7 @@ if (typeof module !== 'undefined' && module.exports) {
         temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain, simpleRecapture,
         LEVELS, evaluateBoard, negamax, pickComputerMove, searchBestMove,
         evaluatePosition, computerAcceptsDraw, computerOffersDraw, playerMoveScores, analyzeGame, moveLabel, childState, computeAccuracy, sameMove, hashState,
-        OPENING_BOOK, isBookMove, openingNameFor, toPGN, parsePGN, toTreePGN,
+        OPENING_BOOK, isBookMove, bookContinuations, openingNameFor, toPGN, parsePGN, toTreePGN,
         TIME_CONTROLS, formatClock, hasMatingMaterial, timeoutInfo, engineClockBudget, MATE_SCORE,
         DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
         quietMoveStats, humanMoveTemperature, pickHumanMove

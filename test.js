@@ -10,7 +10,7 @@ const {
     premoveLegalMoves, engineClockBudget, isAttacked,
     temptingCapture, sacrificeOffer, temptingReplies, captureReplies, trapCandidates, staticCaptureGain, simpleRecapture,
     MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
-    quietMoveStats, pickHumanMove
+    quietMoveStats, pickHumanMove, bookContinuations
 } = require('./chess.js');
 const { Decoder: DgtDecoder, Position: DgtPosition, encodeMessage, parseClock, CHAR_CODES } = require('./dgt.js');
 
@@ -1415,5 +1415,24 @@ assert.ok(LEVELS.find(l => l.rating === 800).random > 0, 'weak levels still play
 for (let i = 1; i < LEVELS.length; i++) {
     assert.ok(LEVELS[i].engine.skill >= LEVELS[i - 1].engine.skill, 'Skill Level does not go down as rating goes up');
 }
+
+// 65. The opening book for the computer: every book move that can follow the
+// moves played so far, with the number of lines for each.
+const firstBook = bookContinuations([]);
+const firstSan = firstBook.map(b => b.san);
+for (const san of ['e4', 'd4', 'c4', 'Nf3', 'b4', 'f4', 'g4', 'g3', 'Na3']) {
+    assert.ok(firstSan.includes(san), 'a book first move: ' + san);
+}
+assert.ok(firstBook.find(b => b.san === 'e4').count > firstBook.find(b => b.san === 'd4').count, 'e4 starts more book lines than d4');
+assert.ok(firstBook.filter(b => b.san !== 'e4' && b.san !== 'd4').length >= 8, 'the book has many other first moves');
+const afterE4 = bookContinuations(['e4']).map(b => b.san);
+for (const san of ['e5', 'c5', 'e6', 'c6', 'Nf6', 'g6']) {
+    assert.ok(afterE4.includes(san), 'a book reply to 1. e4: ' + san);
+}
+const afterE4E5 = bookContinuations(['e4', 'e5']).map(b => b.san);
+assert.ok(afterE4E5.includes('Nf3'), 'Nf3 is a book move after 1. e4 e5');
+assert.ok(afterE4E5.includes('f4'), 'the King\'s Gambit is a book move after 1. e4 e5');
+assert.ok(afterE4E5.includes('Bc4'), 'the Italian is a book move after 1. e4 e5');
+assert.deepStrictEqual(bookContinuations(['e4', 'e5', 'Ke2']), [], 'no book moves outside the book');
 
 console.log('All chess rule tests passed.');
