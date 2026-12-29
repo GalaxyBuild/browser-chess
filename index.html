@@ -1118,6 +1118,15 @@ body.piece-dragging * {
     margin-top: 2px;
 }
 
+.dgt-live-row {
+    margin-bottom: 10px;
+}
+
+.dgt-live-row .tool-btn {
+    padding: 6px 11px;
+    font-size: 0.82rem;
+}
+
 .dgt-toggles .tool-btn,
 .dgt-live-toggles .tool-btn {
     padding: 5px 9px;
@@ -2644,6 +2653,12 @@ body.piece-dragging * {
                 </div>
             </section>
 
+            <div id="dgtLiveToggles" class="dgt-live-toggles dgt-live-row" role="group" aria-label="DGT live board display" hidden>
+                <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="eval" aria-pressed="true">Eval bar: On</button>
+                <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="lines" aria-pressed="true">Stockfish lines: On</button>
+                <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="labels" aria-pressed="true">Move labels: On</button>
+            </div>
+
             <section class="game-area">
                 <div class="board-wrap">
                     <div id="evalBar" class="eval-bar" title="Evaluation bar. White is at the bottom.">
@@ -2924,11 +2939,6 @@ body.piece-dragging * {
                 <button id="freeResetBtn" class="tool-btn" type="button">Reset board</button>
                 <button id="freeClearSquaresBtn" class="tool-btn" type="button" title="Clear the square highlights on this position" disabled>Clear square highlight</button>
                 <button id="freeClearArrowsBtn" class="tool-btn" type="button" title="Clear the arrows on this position" disabled>Clear arrows</button>
-                <span id="dgtLiveToggles" class="dgt-live-toggles" hidden>
-                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="eval" aria-pressed="true">Eval bar: On</button>
-                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="lines" aria-pressed="true">Stockfish lines: On</button>
-                    <button class="tool-btn dgt-toggle" type="button" data-dgt-toggle="labels" aria-pressed="true">Move labels: On</button>
-                </span>
                 <button id="dgtExportBtn" class="tool-btn" type="button" hidden disabled>Export PGN</button>
                 <button id="analysisBoardBackBtn" class="tool-btn bar-end" type="button">Back to Review</button>
             </div>
@@ -3380,6 +3390,7 @@ function fitReviewBoard() {
     let usedH = 8;
     if (!clockBarEl.hidden) usedH += clockBarEl.offsetHeight + 10;
     if (dgtClockBarEl && !dgtClockBarEl.hidden) usedH += dgtClockBarEl.offsetHeight + 10;
+    if (dgtLiveTogglesEl && !dgtLiveTogglesEl.hidden) usedH += dgtLiveTogglesEl.offsetHeight + 8;
     if (!reviewNavEl.hidden) usedH += reviewNavEl.offsetHeight + 8;
     if (!reviewEngineCardEl.hidden) usedH += reviewEngineCardEl.offsetHeight + 10;
     const size = Math.max(180, Math.min(Math.floor(availH - usedH), Math.floor(availW), 600));
@@ -7746,85 +7757,193 @@ function applyDgtBoard() {
 // Each move from the DGT board gets a label (Best, Book, Mistake, ...). The
 // engine looks at the position before and after the move. A built-in search is
 // used when Stockfish cannot run. The label shows as a tag on the moved piece.
-const DGT_CLASSIFY_DEPTH = 10;
-let dgtClassifyChain = Promise.resolve();
+// Stockfish thinks for a short time before the first label, then the label can
+// change as the search goes deeper. If there is still no label 3 seconds after
+// the move, the best value found so far is used at once.
+const DGT_CLASSIFY_DEPTH = 16;
+const DGT_CLASSIFY_MIN_MS = 600;
+const DGT_CLASSIFY_MAX_MS = 3000;
+const DGT_CLASSIFY_BEFORE_MS = 1100;
+const DGT_CLASSIFY_AFTER_MS = 1000;
+let dgtClassifyQueue = [];
+let dgtClassifyRunning = false;
 let dgtClassifySeq = 0;
+let dgtClassifyLast = null;
 
 function scheduleDgtClassify(node, beforeState, move, afterState) {
     if (!node) return;
-    const seq = ++dgtClassifySeq;
     const startState = snapshotState(beforeState);
     const endState = snapshotState(afterState);
-    dgtClassifyChain = dgtClassifyChain.then(async () => {
-        const legal = legalMoves(startState);
-        const legalMove = legal.find(m => sameMove(m, move));
-        if (!legalMove) return;
-        const mover = startState.turn;
-        const inBook = isBookMove(freePath(node).map(n => n.san));
-        const sacrifice = sacrificeOffer(startState, legalMove);
-        let beforeForMover = 0;
-        let afterForMover = 0;
-        let wasBest = false;
-        let secondBest;
-        let usedEngine = false;
-        if (stockfish || (!sfFailed && startStockfish())) {
-            try {
-                stopStockfish();
-                const rb = await sfEval(toFEN(startState), startState.turn, DGT_CLASSIFY_DEPTH, null, { multipv: 2 });
-                if (rb && typeof rb.white === 'number') {
-                    beforeForMover = mover === 'w' ? rb.white : -rb.white;
-                    wasBest = !!rb.bestmove && rb.bestmove === uciOf(legalMove);
-                    if (Array.isArray(rb.lines)) {
-                        const playedUci = uciOf(legalMove);
-                        for (const l of rb.lines) {
-                            if (!l || !l.move || l.move === playedUci || typeof l.white !== 'number') continue;
-                            const value = mover === 'w' ? l.white : -l.white;
-                            if (secondBest === undefined || value > secondBest) secondBest = value;
-                        }
-                    }
-                    const nextMoves = legalMoves(endState);
-                    if (nextMoves.length === 0) {
-                        afterForMover = isKingInCheck(endState.board, endState.turn) ? MATE_SCORE : 0;
-                        usedEngine = true;
-                    } else {
-                        const ra = await sfEval(toFEN(endState), endState.turn, DGT_CLASSIFY_DEPTH);
-                        if (ra && typeof ra.white === 'number') {
-                            afterForMover = mover === 'w' ? ra.white : -ra.white;
-                            usedEngine = true;
-                        }
+    const legal = legalMoves(startState);
+    const legalMove = legal.find(m => sameMove(m, move));
+    if (!legalMove) return;
+    const rec = {
+        node,
+        start: startState,
+        end: endState,
+        legalMove,
+        mover: startState.turn,
+        inBook: isBookMove(freePath(node).map(n => n.san)),
+        sacrifice: sacrificeOffer(startState, legalMove),
+        seq: ++dgtClassifySeq,
+        startedAt: performance.now(),
+        beforeForMover: null,
+        afterForMover: null,
+        wasBest: false,
+        secondBest: undefined,
+        label: null,
+        minTimer: null,
+        deadlineTimer: null
+    };
+    rec.minTimer = setTimeout(() => {
+        rec.minTimer = null;
+        dgtClassifyApply(rec, false);
+    }, DGT_CLASSIFY_MIN_MS);
+    rec.deadlineTimer = setTimeout(() => {
+        rec.deadlineTimer = null;
+        dgtClassifyForce(rec);
+    }, DGT_CLASSIFY_MAX_MS);
+    dgtClassifyLast = rec;
+    dgtClassifyQueue.push(rec);
+    dgtClassifyPump();
+}
+
+// Label for the values found so far, or null when one side has no value yet.
+function dgtClassifyLabelFor(rec) {
+    if (rec.beforeForMover === null || rec.afterForMover === null) return null;
+    let loss = rec.beforeForMover - rec.afterForMover;
+    if (!isFinite(loss) || loss < 0) loss = 0;
+    if (loss > MATE_SCORE) loss = MATE_SCORE;
+    return moveLabel(loss, rec.wasBest, rec.inBook, {
+        before: rec.beforeForMover,
+        after: rec.afterForMover,
+        sacrifice: rec.sacrifice,
+        secondBest: rec.secondBest
+    });
+}
+
+// Set or change the label on the move. Without force, the move needs both
+// values and the minimum thinking time before its first label.
+function dgtClassifyApply(rec, force) {
+    if (!force) {
+        if (rec.beforeForMover === null || rec.afterForMover === null) return;
+        if (!rec.label && performance.now() - rec.startedAt < DGT_CLASSIFY_MIN_MS) return;
+    }
+    const label = dgtClassifyLabelFor(rec);
+    if (!label || rec.label === label) return;
+    rec.label = label;
+    rec.node.dgtLabel = label;
+    if (rec.minTimer) {
+        clearTimeout(rec.minTimer);
+        rec.minTimer = null;
+    }
+    if (rec.deadlineTimer) {
+        clearTimeout(rec.deadlineTimer);
+        rec.deadlineTimer = null;
+    }
+    if (freeCurrent === rec.node && dgtConnected) render();
+}
+
+// Fast built-in search for values that Stockfish has not given yet.
+function dgtClassifyFillQuick(rec) {
+    if (rec.beforeForMover === null) {
+        const legal = legalMoves(rec.start);
+        const rb = searchBestMove(rec.start, { depth: 2, time: 200 }, legal);
+        rec.beforeForMover = rb.score;
+        rec.wasBest = !!rb.move && sameMove(rb.move, rec.legalMove);
+    }
+    if (rec.afterForMover === null) {
+        const nextMoves = legalMoves(rec.end);
+        if (nextMoves.length === 0) {
+            rec.afterForMover = isKingInCheck(rec.end.board, rec.end.turn) ? MATE_SCORE : 0;
+        } else {
+            const ra = searchBestMove(rec.end, { depth: 2, time: 200 }, nextMoves);
+            rec.afterForMover = -ra.score;
+        }
+    }
+}
+
+// 3 seconds after the move, with no label yet: use the best values found now.
+function dgtClassifyForce(rec) {
+    rec.deadlineTimer = null;
+    if (rec.label) return;
+    dgtClassifyFillQuick(rec);
+    dgtClassifyApply(rec, true);
+}
+
+// Look at the position before and after the move with Stockfish. Every new
+// depth can change the label. The search time is capped so the search stays short.
+async function dgtRunClassify(rec) {
+    let engineOk = false;
+    const playedUci = uciOf(rec.legalMove);
+    if (stockfish || (!sfFailed && startStockfish())) {
+        try {
+            stopStockfish();
+            const beforeRes = await sfEval(toFEN(rec.start), rec.start.turn, DGT_CLASSIFY_DEPTH, (white, depth, pv) => {
+                rec.beforeForMover = rec.mover === 'w' ? white : -white;
+                rec.wasBest = !!(pv && pv[0] === playedUci);
+                dgtClassifyApply(rec, false);
+            }, { multipv: 2, movetime: DGT_CLASSIFY_BEFORE_MS });
+            if (beforeRes && typeof beforeRes.white === 'number') {
+                rec.beforeForMover = rec.mover === 'w' ? beforeRes.white : -beforeRes.white;
+                rec.wasBest = !!beforeRes.bestmove && beforeRes.bestmove === playedUci;
+                if (Array.isArray(beforeRes.lines)) {
+                    for (const l of beforeRes.lines) {
+                        if (!l || !l.move || l.move === playedUci || typeof l.white !== 'number') continue;
+                        const value = rec.mover === 'w' ? l.white : -l.white;
+                        if (rec.secondBest === undefined || value > rec.secondBest) rec.secondBest = value;
                     }
                 }
-            } catch (err) {
-                usedEngine = false;
+                dgtClassifyApply(rec, false);
             }
-        }
-        if (!usedEngine) {
-            const level = { depth: 3, time: 450 };
-            const rb = searchBestMove(startState, level, legal);
-            beforeForMover = rb.score;
-            wasBest = !!rb.move && sameMove(rb.move, legalMove);
-            const nextMoves = legalMoves(endState);
+            const nextMoves = legalMoves(rec.end);
             if (nextMoves.length === 0) {
-                afterForMover = isKingInCheck(endState.board, endState.turn) ? MATE_SCORE : 0;
+                rec.afterForMover = isKingInCheck(rec.end.board, rec.end.turn) ? MATE_SCORE : 0;
+                engineOk = true;
+                dgtClassifyApply(rec, false);
             } else {
-                const ra = searchBestMove(endState, level, nextMoves);
-                afterForMover = -ra.score;
+                const afterRes = await sfEval(toFEN(rec.end), rec.end.turn, DGT_CLASSIFY_DEPTH, (white) => {
+                    rec.afterForMover = rec.mover === 'w' ? white : -white;
+                    dgtClassifyApply(rec, false);
+                }, { movetime: DGT_CLASSIFY_AFTER_MS });
+                if (afterRes && typeof afterRes.white === 'number') {
+                    rec.afterForMover = rec.mover === 'w' ? afterRes.white : -afterRes.white;
+                    engineOk = true;
+                    dgtClassifyApply(rec, false);
+                }
             }
+        } catch (err) {
+            engineOk = false;
         }
-        let loss = beforeForMover - afterForMover;
-        if (!isFinite(loss) || loss < 0) loss = 0;
-        if (loss > MATE_SCORE) loss = MATE_SCORE;
-        const label = moveLabel(loss, wasBest, inBook, {
-            before: beforeForMover, after: afterForMover, sacrifice, secondBest
-        });
-        node.dgtLabel = label;
-        if (freeCurrent === node && dgtConnected) render();
-    }).catch(() => {}).then(() => {
-        if (seq === dgtClassifySeq && freeCurrent === node && dgtConnected && freeAnalysis) {
+    }
+    if (!engineOk || rec.beforeForMover === null || rec.afterForMover === null) {
+        dgtClassifyFillQuick(rec);
+    }
+    dgtClassifyApply(rec, false);
+    if (rec.label === null && performance.now() - rec.startedAt >= DGT_CLASSIFY_MIN_MS) {
+        dgtClassifyApply(rec, true);
+    }
+}
+
+// Classify queued moves one after the other. The eval bar starts again when the
+// queue is empty.
+function dgtClassifyPump() {
+    if (dgtClassifyRunning) return;
+    dgtClassifyRunning = true;
+    (async () => {
+        while (dgtClassifyQueue.length > 0) {
+            const rec = dgtClassifyQueue.shift();
+            await dgtRunClassify(rec);
+        }
+        dgtClassifyRunning = false;
+        const last = dgtClassifyLast;
+        if (last && last.seq === dgtClassifySeq && freeCurrent === last.node && dgtConnected && freeAnalysis) {
             evalKey = null;
             engineLinesKey = '';
             if (activeTab === 'review') updateEvalBar();
         }
+    })().catch(() => {
+        dgtClassifyRunning = false;
     });
 }
 
@@ -8458,6 +8577,7 @@ function sfEval(fen, turn, depth, onUpdate, opts) {
             fen, turn, depth, mode: 'plain',
             skill: 20,
             multipv: (opts && opts.multipv) || 1,
+            movetime: (opts && opts.movetime) || 0,
             lines: [],
             shownDepth: 0,
             lastWhite: null,
