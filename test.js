@@ -12,7 +12,7 @@ const {
     MATE_SCORE, DRAW_OFFER_CP, DRAW_OFFER_SAFE_MARGIN, DRAW_OFFER_SAFE_MOVES, DRAW_OFFER_LINES, computerThinkTime,
     quietMoveStats, pickHumanMove
 } = require('./chess.js');
-const { Decoder: DgtDecoder, Position: DgtPosition, encodeMessage, CHAR_CODES } = require('./dgt.js');
+const { Decoder: DgtDecoder, Position: DgtPosition, encodeMessage, parseClock, CHAR_CODES } = require('./dgt.js');
 
 function move(state, fr, fc, tr, tc, promo) {
     const ok = makeMove(state, { from: { r: fr, c: fc }, to: { r: tr, c: tc }, promotion: promo });
@@ -1376,6 +1376,23 @@ dgtPos.apply(good[0]);
 dgtBoard = dgtPos.board();
 assert.strictEqual(dgtBoard[6][4], 'P', 'board dump restores e2');
 assert.strictEqual(dgtBoard[4][4], null, 'board dump clears e4');
+// DGT clock message: left is White (5:09), right is Black (4:58), running, White to move.
+const clockMsg = encodeMessage(0x8d, [0x00, 0x04, 0x58, 0x00, 0x05, 0x09, 0x11]);
+const clockDec = new DgtDecoder();
+const clockDecoded = clockDec.feed(clockMsg);
+assert.strictEqual(clockDecoded.length, 1, 'DGT clock message decodes');
+assert.strictEqual(clockDecoded[0].id, 0x8d, 'DGT clock message id');
+const clock = parseClock(clockDecoded[0]);
+assert.ok(clock && clock.connected, 'clock is connected');
+assert.strictEqual(clock.left.seconds, 309, 'White clock is 5:09');
+assert.strictEqual(clock.right.seconds, 298, 'Black clock is 4:58');
+assert.strictEqual(clock.running, true, 'clock is running');
+assert.strictEqual(clock.leftTurn, true, 'White is to move');
+assert.strictEqual(clock.rightTurn, false, 'Black is not to move');
+assert.deepStrictEqual(parseClock({ id: 0x8d, data: Uint8Array.from([0x0a, 0, 0, 0, 0, 0, 0]) }), null, 'clock ack is ignored');
+assert.deepStrictEqual(parseClock({ id: 0x8d, data: Uint8Array.from([0, 0, 0, 0, 0, 0, 0x20]) }), { connected: false }, 'no clock connected');
+assert.strictEqual(parseClock({ id: 0x8d, data: new Uint8Array(7) }), null, 'empty clock message is ignored');
+assert.strictEqual(parseClock({ id: 0x86, data: new Uint8Array(64) }), null, 'board message is not a clock');
 for (const level of LEVELS) {
     assert.ok(level.engine && typeof level.engine.skill === 'number', 'level ' + level.rating + ' has Stockfish settings');
     assert.ok(level.engine.skill >= 0 && level.engine.skill <= 20, 'Skill Level is in range');

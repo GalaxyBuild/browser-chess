@@ -9,7 +9,9 @@
     const MSG_FIELD_UPDATE = 0x8e; // field number, new piece code
     const MSG_SERIALNR = 0x91;
     const MSG_VERSION = 0x93;
+    const MSG_BWTIME = 0x8d;       // DGT clock time message
     const CMD_SEND_RESET = 0x40;
+    const CMD_SEND_CLK = 0x41;
     const CMD_SEND_BRD = 0x42;
     const CMD_SEND_UPDATE_BRD = 0x44;
 
@@ -123,6 +125,56 @@
         }
     }
 
+    function bcd(v) {
+        const tens = (v >> 4) & 0x0f;
+        const ones = v & 0x0f;
+        if (tens > 9 || ones > 9) return null;
+        return tens * 10 + ones;
+    }
+
+    // Decode a clock time message from the board (DGT3000 or DGT XL on the
+    // board cable). Returns { connected: false } when the board reports that
+    // no clock is connected, or { connected: true, running, ...left, right }
+    // with the times in seconds. Left is White and right is Black on a normal
+    // board setup. Returns null for clock ack messages and other messages.
+    function parseClock(message) {
+        if (!message || message.id !== MSG_BWTIME || !message.data || message.data.length < 7) return null;
+        const d = message.data;
+        // A clock ack message has 0x0a in the low nibble of byte 3 or 6.
+        if ((d[0] & 0x0f) === 0x0a || (d[3] & 0x0f) === 0x0a) return null;
+        // An empty clock message (all zeroes) is not a valid reading.
+        if (!d[0] && !d[1] && !d[2] && !d[3] && !d[4] && !d[5] && !d[6]) return null;
+        const status = d[6];
+        if (status & 0x20) return { connected: false };
+        const rh = d[0] & 0x0f;
+        const rm = bcd(d[1]);
+        const rs = bcd(d[2]);
+        const lh = d[3] & 0x0f;
+        const lm = bcd(d[4]);
+        const ls = bcd(d[5]);
+        if (rh > 9 || rm === null || rs === null || lh > 9 || lm === null || ls === null) return null;
+        if (rm > 59 || rs > 59 || lm > 59 || ls > 59) return null;
+        return {
+            connected: true,
+            running: !!(status & 0x01),
+            batteryLow: !!(status & 0x04),
+            rightTurn: !!(status & 0x08),
+            leftTurn: !!(status & 0x10),
+            left: {
+                seconds: lh * 3600 + lm * 60 + ls,
+                flag: !!(d[3] & 0x10),
+                flagShown: !!(d[3] & 0x40),
+                timePerMove: !!(d[3] & 0x20)
+            },
+            right: {
+                seconds: rh * 3600 + rm * 60 + rs,
+                flag: !!(d[0] & 0x10),
+                flagShown: !!(d[0] & 0x40),
+                timePerMove: !!(d[0] & 0x20)
+            }
+        };
+    }
+
     // Build a message for tests or a simulated board.
     function encodeMessage(id, data) {
         const payload = Array.from(data || [], v => v & 0x7f);
@@ -133,10 +185,10 @@
     }
 
     const api = {
-        Decoder, Position, encodeMessage,
+        Decoder, Position, encodeMessage, parseClock,
         PIECE_CHARS, CHAR_CODES,
-        MSG_BOARD_DUMP, MSG_FIELD_UPDATE, MSG_SERIALNR, MSG_VERSION,
-        CMD_SEND_RESET, CMD_SEND_BRD, CMD_SEND_UPDATE_BRD
+        MSG_BOARD_DUMP, MSG_FIELD_UPDATE, MSG_SERIALNR, MSG_VERSION, MSG_BWTIME,
+        CMD_SEND_RESET, CMD_SEND_CLK, CMD_SEND_BRD, CMD_SEND_UPDATE_BRD
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     if (root) root.DgtProtocol = api;
