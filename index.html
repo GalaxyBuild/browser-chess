@@ -5370,6 +5370,7 @@ function clearGameState() {
     analysisRows = [];
     analysisAccuracy = null;
     analysisEvalsWhite = null;
+    analysisLiveEvals = null;
     analysisLines = [];
     analysisLine = [];
     analysisEngine = '';
@@ -6290,6 +6291,7 @@ function restoreStoredAnalysis(entry) {
         ? { w: a.accuracy.w, b: a.accuracy.b }
         : null;
     analysisEvalsWhite = Array.isArray(a.evalsWhite) ? a.evalsWhite.slice() : null;
+    analysisLiveEvals = null;
     analysisLines = [];
     analysisDepthUsed = typeof a.depth === 'number' ? a.depth : SF_ANALYSIS_DEPTH;
     analysisEngine = typeof a.engine === 'string' ? a.engine : '';
@@ -6794,6 +6796,7 @@ function backToReviewHub(force) {
     if (stopped) {
         analysisToken++;
         analyzing = false;
+        analysisLiveEvals = null;
         sfAnalyzing = false;
     }
     if (viewState) {
@@ -8772,6 +8775,19 @@ function paintEvalBar(cp) {
     evalTextEl.className = 'eval-text' + (whitePct > 50 ? ' on-white' : '');
 }
 
+// The bar while the game analysis runs and the position on the board has no
+// evaluation yet: a neutral bar with a waiting mark, never the old evaluation.
+function paintEvalPending() {
+    evalShownScore = 0;
+    evalShownDepth = 0;
+    evalBarEl.dataset.depth = '0';
+    if (evalPaintKey === 'pending') return;
+    evalPaintKey = 'pending';
+    evalFillEl.style.height = '50%';
+    evalTextEl.textContent = '\u2026';
+    evalTextEl.className = 'eval-text';
+}
+
 function pauseEval() {
     evalRunning = false;
     evalToken++;
@@ -8824,17 +8840,28 @@ function startEval(shown) {
     step();
 }
 
+// White's evaluation of a position of the game review: from the stored analysis,
+// or from the positions the running analysis has rated so far. Returns a number
+// or null when that position has no evaluation yet.
+function reviewEvalAt(ply) {
+    const list = Array.isArray(analysisEvalsWhite) && analysisEvalsWhite.length > 0
+        ? analysisEvalsWhite
+        : analysisLiveEvals;
+    if (!Array.isArray(list)) return null;
+    const cp = list[ply];
+    return typeof cp === 'number' && Number.isFinite(cp) ? cp : null;
+}
+
 // White's evaluation of the position shown in the Game Review, from the stored
 // analysis: the position at viewPly, or the final position when the review shows
 // the end of the game. Returns { white, depth } or null when there is no stored
 // evaluation (a variation, or no analysis yet).
 function storedReviewEval() {
     if (activeTab !== 'review' || freeAnalysis || editorMode || reviewView !== 'game') return null;
-    if (!Array.isArray(analysisEvalsWhite) || analysisEvalsWhite.length === 0) return null;
     if (viewState && analysisLine.length > 0) return null;
     const ply = viewState ? viewPly : gameMoves.length;
-    const cp = analysisEvalsWhite[ply];
-    if (typeof cp !== 'number' || !Number.isFinite(cp)) return null;
+    const cp = reviewEvalAt(ply);
+    if (cp === null) return null;
     return { white: cp, depth: analysisDepthUsed || SF_ANALYSIS_DEPTH };
 }
 
@@ -8887,6 +8914,20 @@ function updateEvalBar() {
     }
     if (sfAnalyzing) {
         pauseEval();
+        // Game review while the analysis runs: show the evaluation of the position
+        // on the board when the analysis has rated it, or a waiting mark until
+        // then. The bar never keeps the evaluation of another position.
+        if (inReview() && !freeAnalysis && !editorMode && reviewView === 'game'
+            && !(viewState && analysisLine.length > 0)) {
+            const stored = storedReviewEval();
+            if (stored) {
+                evalShownScore = stored.white;
+                evalShownDepth = stored.depth;
+                paintEvalBar(stored.white);
+            } else {
+                paintEvalPending();
+            }
+        }
         evalBarEl.dataset.depth = String(evalShownDepth);
         return;
     }
@@ -9019,11 +9060,15 @@ let analysisRows = [];
 let analyzing = false;     // true while Stockfish analyzes the game
 let analysisToken = 0;     // guards against a stale analysis
 let analysisEngine = '';   // 'Stockfish' when the engine rated the game
+// White evaluations of the positions rated so far while the analysis runs.
+// The full list (analysisEvalsWhite) is kept when the analysis is done.
+let analysisLiveEvals = null;
 
 // Stop a running Stockfish analysis, for example when a new game starts.
 function cancelAnalysis() {
     analysisToken++;
     analyzing = false;
+    analysisLiveEvals = null;
     if (sfAnalyzing) {
         sfAnalyzing = false;
         sfQueue = sfQueue.filter(j => j.mode !== 'plain');
@@ -9039,7 +9084,7 @@ function cancelAnalysis() {
 
 // Review a finished game with Stockfish. Every position of the game is searched
 // once. Returns rows like analyzeGame: { move, san, evalWhite, loss, label }.
-async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
+async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth, onEval) {
     depth = depth || SF_ANALYSIS_DEPTH;
     const states = [createInitialState()];
     const sans = [];
@@ -9082,6 +9127,9 @@ async function analyzeGameWithStockfish(moves, onProgress, isCancelled, depth) {
             };
             bestLines[i] = res.pv && res.pv.length ? pvToSAN(states[i], res.pv, 8) : '';
         }
+        // Hand the rating of this position out at once, so the eval bar can show
+        // it while the rest of the game is still being analyzed.
+        if (onEval) onEval(i, evals[i].white);
         if (onProgress) onProgress(i + 1, total + 1, 0);
     }
     // Trap check: for a move that can be Brilliant or Tricky, find its tempting
@@ -9209,6 +9257,7 @@ analyzeBtn.addEventListener('click', () => {
     render();
     updateButtons();
     const finish = () => {
+        analysisLiveEvals = null;
         sfAnalyzing = false;
         analyzing = false;
         syncReviewCard();
@@ -9235,6 +9284,10 @@ analyzeBtn.addEventListener('click', () => {
         sfAnalyzing = true;
         pauseEval();
         stopStockfish();
+        analysisLiveEvals = new Array(moves.length + 1).fill(null);
+        // The bar now waits for the analysis rating of the position on the board
+        // (or shows its stored rating), instead of the stopped live search.
+        updateEvalBar();
         analyzeGameWithStockfish(
             moves,
             (done, total) => {
@@ -9242,7 +9295,15 @@ analyzeBtn.addEventListener('click', () => {
                 analysisSummaryEl.textContent = `Analyzing... ${Math.min(done + 1, total)} / ${total}`;
             },
             () => token !== analysisToken,
-            depth
+            depth,
+            (ply, white) => {
+                if (token !== analysisToken) return;
+                if (!Array.isArray(analysisLiveEvals)) analysisLiveEvals = new Array(moves.length + 1).fill(null);
+                analysisLiveEvals[ply] = white;
+                // The player may be looking at this very position: show its
+                // evaluation on the eval bar at once.
+                if (activeTab === 'review') updateEvalBar();
+            }
         ).then(result => {
             if (token !== analysisToken) return;
             analysisRows = result.rows;
@@ -9253,6 +9314,7 @@ analyzeBtn.addEventListener('click', () => {
         }).catch(() => {
             if (token !== analysisToken) return;
             // Stockfish stopped: rate the game with the built-in search.
+            analysisLiveEvals = null;
             const builtIn = analyzeGameBuiltIn(moves, analyzeGame(moves, 3));
             analysisRows = builtIn.rows;
             analysisAccuracy = builtIn.accuracy;
@@ -9419,9 +9481,9 @@ function reviewNote() {
         const san = viewState && viewState.history ? viewState.history : [];
         return san.length > 0 ? 'Analysis board: ' + san.join(' ') + '.' : '';
     }
-    const cp = analysisEvalsWhite && analysisEvalsWhite[viewPly];
+    const cp = reviewEvalAt(viewPly);
     let text = `Reviewing move ${viewPly} of ${gameMoves.length}.` +
-        (cp === null || cp === undefined ? '' : ` Eval: ${formatEval(cp)}.`);
+        (cp === null ? '' : ` Eval: ${formatEval(cp)}.`);
     if (analysisLine.length > 0) text += ` Variation: ${viewState.history.slice(viewPly).join(' ')}.`;
     return text;
 }
