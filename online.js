@@ -1,0 +1,1196 @@
+// Online play for browser-chess. Uses the Supabase client (window.supabase) and
+// the server functions in supabase-schema.sql. The account, queue and game state
+// variables and the DOM elements are declared in index.html. The browser checks
+// the chess rules and sends every move with submit_move.
+
+// ---- Small helpers ----
+
+function catName(id) {
+    const c = ONLINE_CATEGORIES.find(x => x.id === id);
+    return c ? c.name : 'Blitz';
+}
+
+// Speed category of a time control in seconds (same rule as the server).
+function onlineTimeCategory(base, inc) {
+    const estimated = Math.max(0, base || 0) + 40 * Math.max(0, inc || 0);
+    if (estimated < 180) return 'bullet';
+    if (estimated < 600) return 'blitz';
+    if (estimated < 1800) return 'rapid';
+    return 'classical';
+}
+
+function setOnlineMessage(el, text, kind) {
+    if (!el) return;
+    el.textContent = text || '';
+    el.classList.toggle('error', kind === 'error');
+    el.classList.toggle('ok', kind === 'ok');
+}
+function setOnlineAuthMessage(text, kind) { setOnlineMessage(onlineAuthMessageEl, text, kind); }
+function setOnlineAccountMessage(text, kind) { setOnlineMessage(onlineAccountMessageEl, text, kind); }
+
+// Plain words for an error from Supabase.
+function onlineErrorText(error) {
+    const raw = error && (error.message || error.msg) ? String(error.message || error.msg) : String(error || 'Unknown error');
+    const low = raw.toLowerCase();
+    if (low.includes('email not verified')) return 'Verify your email first: sign in, then enter the code from the email.';
+    if (low.includes('email not confirmed')) return 'Verify your email first: enter the code from the email.';
+    if (low.includes('invalid login credentials')) return 'Email or password is wrong.';
+    if (low.includes('user already registered') || low.includes('already been registered')) return 'This email has an account. Sign in instead.';
+    if (low.includes('rate limit') || low.includes('too many') || low.includes('security purposes')) return 'Too many emails sent. Wait a few minutes and try again.';
+    if (low.includes('invalid otp') || low.includes('otp_expired') || low.includes('token has expired') || low.includes('expired')) return 'The code is wrong or expired. Check the email or send a new code.';
+    if (low.includes('password should be') || low.includes('password is too short') || low.includes('password should contain')) return 'The password is too short. Use at least 6 characters.';
+    if (low.includes('unable to validate email') || low.includes('invalid email')) return 'Enter a valid email address.';
+    if (low.includes('duplicate') || low.includes('unique') || (error && error.code === '23505')) return 'That username is taken. Pick another one.';
+    if (low.includes('not signed in')) return 'Sign in first.';
+    if (low.includes('failed to fetch') || low.includes('networkerror') || low.includes('load failed')) return 'Cannot reach the server. Check your internet connection and try again.';
+    return raw;
+}
+
+function onlineRatingFor(category) {
+    return onlineRatings.find(r => r.category === category) || null;
+}
+
+// ---- Account and leaderboard ----
+
+async function loadOnlineAccount() {
+    if (!sb || !onlineUser) { onlineProfile = null; onlineRatings = []; return; }
+    try {
+        const [profRes, rateRes] = await Promise.all([
+            sb.from('profiles').select('id, username').eq('id', onlineUser.id).maybeSingle(),
+            sb.from('player_ratings').select('category, rating, games, wins, losses, draws').eq('player_id', onlineUser.id)
+        ]);
+        onlineProfile = profRes && profRes.data ? profRes.data : null;
+        onlineRatings = rateRes && Array.isArray(rateRes.data) ? rateRes.data : [];
+    } catch (err) {
+        onlineProfile = onlineProfile || null;
+    }
+}
+
+function renderOnlineAccount() {
+    if (!onlineAuthEl || !onlineAccountEl) return;
+    const signedIn = !!onlineUser;
+    onlineAuthEl.hidden = signedIn;
+    onlineAccountEl.hidden = !signedIn;
+    if (!signedIn) return;
+    onlineUsernameEl.textContent = onlineProfile ? onlineProfile.username : '(no profile yet)';
+    if (onlineNewUsername && document.activeElement !== onlineNewUsername) {
+        onlineNewUsername.value = onlineProfile ? onlineProfile.username : '';
+    }
+    renderOnlineRatings();
+}
+
+function renderOnlineRatings() {
+    if (!onlineRatingsEl) return;
+    onlineRatingsEl.innerHTML = '';
+    for (const c of ONLINE_CATEGORIES) {
+        const r = onlineRatingFor(c.id);
+        const box = document.createElement('div');
+        box.className = 'online-rating';
+        const name = document.createElement('div');
+        name.className = 'online-rating-name';
+        name.textContent = c.name;
+        const value = document.createElement('div');
+        value.className = 'online-rating-value';
+        value.textContent = r ? String(r.rating) : '—';
+        const sub = document.createElement('div');
+        sub.className = 'online-rating-sub';
+        if (r && r.games > 0) {
+            const rate = Math.round((1000 * r.wins) / r.games) / 10;
+            sub.textContent = r.games + (r.games === 1 ? ' game' : ' games') + ' · ' + r.wins + 'W ' + r.losses + 'L ' + r.draws + 'D · ' + rate.toFixed(1) + '%';
+        } else {
+            sub.textContent = 'No rated games yet';
+        }
+        box.appendChild(name);
+        box.appendChild(value);
+        box.appendChild(sub);
+        onlineRatingsEl.appendChild(box);
+    }
+}
+
+// Called when the Online tab opens.
+function refreshOnlineTab() {
+    loadOnlineLeaderboard();
+    if (sb && onlineUser) {
+        loadOnlineAccount().then(() => {
+            renderOnlineAccount();
+            refreshOnlineLobbyUi();
+        });
+    }
+}
+
+async function loadOnlineLeaderboard() {
+    if (!sb || !onlineLeaderboardEl) return;
+    const seq = ++onlineLeaderSeq;
+    const cat = onlineLeaderCategory;
+    onlineLeaderboardEl.textContent = 'Loading...';
+    let res;
+    try {
+        res = await sb.from('leaderboards')
+            .select('rank, username, rating, games, wins, losses, draws, win_rate, player_id')
+            .eq('category', cat)
+            .order('rank', { ascending: true })
+            .limit(50);
+    } catch (err) {
+        if (seq === onlineLeaderSeq) onlineLeaderboardEl.textContent = 'Could not load the leaderboard. Check your internet connection.';
+        return;
+    }
+    if (seq !== onlineLeaderSeq) return;
+    if (res.error) {
+        onlineLeaderboardEl.textContent = 'Could not load the leaderboard: ' + onlineErrorText(res.error);
+        return;
+    }
+    renderOnlineLeaderboard(Array.isArray(res.data) ? res.data : []);
+}
+
+function renderOnlineLeaderboard(rows) {
+    if (!onlineLeaderboardEl) return;
+    onlineLeaderboardEl.innerHTML = '';
+    if (!rows || rows.length === 0) {
+        const p = document.createElement('p');
+        p.className = 'empty-text';
+        p.textContent = 'No rated games yet in ' + catName(onlineLeaderCategory) + '. Play a rated online game to enter the list.';
+        onlineLeaderboardEl.appendChild(p);
+        return;
+    }
+    const wrap = document.createElement('div');
+    wrap.className = 'online-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'online-table';
+    const head = document.createElement('thead');
+    const hr = document.createElement('tr');
+    const cols = [['Rank', true], ['Player', false], ['Rating', true], ['Games', true], ['W', true], ['L', true], ['D', true], ['Win %', true]];
+    for (const col of cols) {
+        const th = document.createElement('th');
+        th.textContent = col[0];
+        if (col[1]) th.className = 'num';
+        hr.appendChild(th);
+    }
+    head.appendChild(hr);
+    table.appendChild(head);
+    const body = document.createElement('tbody');
+    for (const row of rows) {
+        const tr = document.createElement('tr');
+        if (onlineUser && row.player_id === onlineUser.id) tr.className = 'me';
+        const rate = row.games > 0
+            ? (row.win_rate != null ? Number(row.win_rate) : (100 * row.wins / row.games))
+            : 0;
+        const cells = [String(row.rank), row.username, String(row.rating), String(row.games), String(row.wins), String(row.losses), String(row.draws), rate.toFixed(1) + '%'];
+        cells.forEach((text, i) => {
+            const td = document.createElement('td');
+            td.textContent = text;
+            if (i !== 1) td.className = 'num';
+            tr.appendChild(td);
+        });
+        body.appendChild(tr);
+    }
+    table.appendChild(body);
+    wrap.appendChild(table);
+    onlineLeaderboardEl.appendChild(wrap);
+}
+
+// ---- Play page: the online card ----
+
+function refreshOnlineLobbyUi() {
+    if (!onlinePlayCard || !startGameBtn) return;
+    const online = mode === 'online';
+    onlinePlayCard.hidden = !online;
+    if (!online) {
+        startGameBtn.textContent = 'Start game';
+        startGameBtn.disabled = false;
+        return;
+    }
+    const signedIn = !!onlineUser;
+    onlinePlaySignedOut.hidden = signedIn;
+    onlinePlaySearch.hidden = !onlineQueue;
+    onlinePlayStatus.hidden = !!onlineQueue;
+    if (!signedIn) {
+        onlinePlayStatus.textContent = 'Sign in or create an account to play online with another player.';
+    } else {
+        const cat = onlineTimeCategory(clockControl.base, clockControl.inc);
+        const r = onlineRatingFor(cat);
+        const name = onlineProfile ? onlineProfile.username : 'you';
+        onlinePlayStatus.textContent = name + (r ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + clockControl.name +
+            '. Both clocks start at once and run for the whole game.';
+    }
+    if (onlineQueue) {
+        onlineSearchNote.textContent = 'Searching for an opponent (' + onlineQueue.name + ' ' + catName(onlineQueue.category) + '). Keep this page open.';
+    }
+    startGameBtn.textContent = onlineQueue ? 'Searching...' : 'Find opponent';
+    startGameBtn.disabled = !signedIn || !!onlineQueue;
+}
+
+// ---- Online game info card ----
+
+function updateOnlineGameCard() {
+    if (!onlineGameCard) return;
+    if (mode !== 'online' || !onlineGame) { onlineGameCard.hidden = true; return; }
+    const og = onlineGame;
+    const mine = og.myColor === 'w'
+        ? { name: og.whiteName, rating: og.whiteRating, before: og.white_rating_before, after: og.white_rating_after }
+        : { name: og.blackName, rating: og.blackRating, before: og.black_rating_before, after: og.black_rating_after };
+    const opp = og.myColor === 'w'
+        ? { name: og.blackName, rating: og.blackRating, before: og.black_rating_before, after: og.black_rating_after }
+        : { name: og.whiteName, rating: og.whiteRating, before: og.white_rating_before, after: og.white_rating_after };
+    const oppColor = opposite(og.myColor);
+    let text = 'You: ' + mine.name + (mine.rating ? ' (' + mine.rating + ')' : '') + ' as ' + colorName(og.myColor) +
+        '. Opponent: ' + opp.name + (opp.rating ? ' (' + opp.rating + ')' : '') + ' as ' + colorName(oppColor) +
+        '. ' + catName(og.category) + ' ' + customTimeName(og.base_seconds, og.increment_seconds) + (og.rated ? ', rated.' : ', unrated.');
+    if (og.status === 'finished') {
+        if (og.rated && mine.before != null && mine.after != null) {
+            const diff = mine.after - mine.before;
+            text += ' Your rating: ' + mine.before + ' → ' + mine.after + ' (' + (diff >= 0 ? '+' : '') + diff + ').';
+        }
+        if (og.rated && opp.before != null && opp.after != null) {
+            text += ' Opponent: ' + opp.before + ' → ' + opp.after + '.';
+        }
+    } else if (og.status === 'aborted') {
+        text += ' Game aborted. No rating change.';
+    } else if (og.drawOfferMine) {
+        text += ' Draw offer sent.';
+    }
+    onlineGameCard.hidden = false;
+    onlineGameInfoEl.textContent = text;
+}
+
+// ---- Matchmaking ----
+
+function stopOnlineSearchLocal() {
+    onlineQueue = null;
+    if (onlineHeartbeatTimer) { clearInterval(onlineHeartbeatTimer); onlineHeartbeatTimer = null; }
+    if (onlineQueueChannel && sb) { try { sb.removeChannel(onlineQueueChannel); } catch (err) {} }
+    onlineQueueChannel = null;
+    refreshOnlineLobbyUi();
+}
+
+async function cancelOnlineSearch(silent) {
+    if (!onlineQueue) return;
+    stopOnlineSearchLocal();
+    if (!silent && sb) { try { await sb.rpc('leave_queue'); } catch (err) {} }
+}
+
+function subscribeOnlineQueue() {
+    if (!sb || !onlineUser) return;
+    if (onlineQueueChannel) { try { sb.removeChannel(onlineQueueChannel); } catch (err) {} }
+    onlineQueueChannel = sb.channel('online-queue-' + onlineUser.id)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'matchmaking_queue', filter: 'player_id=eq.' + onlineUser.id }, payload => {
+            const row = payload && payload.new ? payload.new : {};
+            if (onlineQueue && row.status === 'matched' && row.game_id) {
+                const gid = row.game_id;
+                stopOnlineSearchLocal();
+                enterOnlineGame(gid);
+            }
+        })
+        .subscribe();
+}
+
+async function startOnlineSearch() {
+    if (!sb || !onlineUser) {
+        setOnlineAuthMessage('Sign in to play online.', 'error');
+        setTab('online');
+        return;
+    }
+    if (onlineQueue) return;
+    const base = clockControl.base;
+    const inc = clockControl.inc;
+    if (!(base >= 30 && base <= 10800) || !(inc >= 0 && inc <= 180)) {
+        onlinePlayStatus.hidden = false;
+        onlinePlayStatus.textContent = 'Pick a time control with a clock for online play (30 seconds to 3 hours).';
+        return;
+    }
+    onlineQueue = { base: base, inc: inc, category: onlineTimeCategory(base, inc), name: clockControl.name };
+    refreshOnlineLobbyUi();
+    let res;
+    try {
+        res = await sb.rpc('join_queue', { p_base_seconds: base, p_increment_seconds: inc });
+    } catch (err) {
+        res = { error: err };
+    }
+    if (!onlineQueue) return; // the search was cancelled meanwhile
+    if (res.error) {
+        stopOnlineSearchLocal();
+        onlinePlayStatus.hidden = false;
+        onlinePlayStatus.textContent = 'Could not start the search: ' + onlineErrorText(res.error);
+        return;
+    }
+    const data = res.data || {};
+    if (data.matched && data.game_id) {
+        stopOnlineSearchLocal();
+        await enterOnlineGame(data.game_id);
+        return;
+    }
+    subscribeOnlineQueue();
+    onlineHeartbeatTimer = setInterval(onlineQueueHeartbeat, 5000);
+}
+
+async function onlineQueueHeartbeat() {
+    if (!sb || !onlineQueue) return;
+    let res;
+    try {
+        res = await sb.rpc('queue_heartbeat');
+    } catch (err) {
+        return;
+    }
+    if (!onlineQueue || !res || res.error) return;
+    const d = res.data || {};
+    if (d.status === 'matched' && d.game_id) {
+        stopOnlineSearchLocal();
+        await enterOnlineGame(d.game_id);
+        return;
+    }
+    if (d.status === 'none') {
+        // The queue row is gone (for example the server cleaned it up). Join again.
+        try {
+            const again = await sb.rpc('join_queue', { p_base_seconds: onlineQueue.base, p_increment_seconds: onlineQueue.inc });
+            if (onlineQueue && again && again.data && again.data.matched && again.data.game_id) {
+                stopOnlineSearchLocal();
+                await enterOnlineGame(again.data.game_id);
+            }
+        } catch (err) {}
+    }
+}
+
+async function findMyActiveOnlineGame() {
+    if (!sb || !onlineUser) return null;
+    const uid = onlineUser.id;
+    try {
+        const { data, error } = await sb.from('games')
+            .select('id')
+            .or('white_id.eq.' + uid + ',black_id.eq.' + uid)
+            .eq('status', 'active')
+            .order('created_at', { ascending: false })
+            .limit(1);
+        if (error || !Array.isArray(data) || data.length === 0) return null;
+        return data[0].id;
+    } catch (err) {
+        return null;
+    }
+}
+
+// ---- The game on the board ----
+
+function moveFromUci(uci) {
+    const m = /^([a-h])([1-8])([a-h])([1-8])([qrbn])?$/.exec(String(uci || '').toLowerCase());
+    if (!m) return null;
+    const move = {
+        from: { r: 8 - Number(m[2]), c: FILES.indexOf(m[1]) },
+        to: { r: 8 - Number(m[4]), c: FILES.indexOf(m[3]) }
+    };
+    if (m[5]) move.promotion = m[5];
+    return move;
+}
+
+function onlineCanMove() {
+    if (mode !== 'online' || !onlineGame || onlineGame.status !== 'active') return false;
+    if (onlineActionPending || viewState) return false;
+    if (extraResult || isOverStatus(getStatus(state))) return false;
+    return state.turn === playerColor;
+}
+
+function unsubscribeOnlineGame() {
+    if (onlinePollTimer) { clearInterval(onlinePollTimer); onlinePollTimer = null; }
+    if (onlineGameChannel && sb) { try { sb.removeChannel(onlineGameChannel); } catch (err) {} }
+    onlineGameChannel = null;
+}
+
+function stopOnlineClockTicker() {
+    if (onlineClockInterval) { clearInterval(onlineClockInterval); onlineClockInterval = null; }
+}
+
+function startOnlineClockTicker() {
+    stopOnlineClockTicker();
+    onlineClockInterval = setInterval(() => {
+        if (mode === 'online' && onlineGame && activeTab === 'play' && playView === 'game') updateClockDisplay();
+    }, 100);
+}
+
+function cleanupOnlineGame() {
+    unsubscribeOnlineGame();
+    stopOnlineClockTicker();
+    removeOnlineDrawDialog();
+    document.querySelectorAll('.online-confirm-overlay').forEach(el => el.remove());
+    onlineGame = null;
+    onlineActionPending = false;
+    onlineClaiming = false;
+    onlineEntering = false;
+    updateOnlineGameCard();
+}
+
+function subscribeOnlineGame() {
+    if (!sb || !onlineGame) return;
+    if (onlineGameChannel) { try { sb.removeChannel(onlineGameChannel); } catch (err) {} }
+    const gid = onlineGame.id;
+    onlineGameChannel = sb.channel('online-game-' + gid)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'moves', filter: 'game_id=eq.' + gid }, () => { syncOnlineGame(); })
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'games', filter: 'id=eq.' + gid }, () => { syncOnlineGame(); })
+        .subscribe();
+}
+
+function onlineApplyMoves(rows) {
+    const parsed = [];
+    for (const r of rows) {
+        const m = moveFromUci(r.uci);
+        if (!m) break;
+        parsed.push(m);
+    }
+    gameMoves = parsed;
+    rebuildGame();
+    selected = null;
+    legalForSelected = [];
+    pendingPromotion = null;
+    lastMoveSlide = null;
+}
+
+async function enterOnlineGame(gameId) {
+    if (!sb || !onlineUser || !gameId) return;
+    if (onlineGame && onlineGame.id === gameId) return;
+    if (onlineEntering) return;
+    onlineEntering = true;
+    try {
+        cleanupOnlineGame();
+        let gameRes, movesRes;
+        try {
+            const results = await Promise.all([
+                sb.from('games').select('*').eq('id', gameId).single(),
+                sb.from('moves').select('ply, uci').eq('game_id', gameId).order('ply', { ascending: true })
+            ]);
+            gameRes = results[0];
+            movesRes = results[1];
+        } catch (err) {
+            return;
+        }
+        if (!gameRes || gameRes.error || !gameRes.data) return;
+        const row = gameRes.data;
+        const myId = onlineUser.id;
+        if (row.white_id !== myId && row.black_id !== myId) return;
+        const ids = [row.white_id, row.black_id];
+        let profs = [], rats = [];
+        try {
+            const extra = await Promise.all([
+                sb.from('profiles').select('id, username').in('id', ids),
+                sb.from('player_ratings').select('player_id, rating').in('player_id', ids).eq('category', row.category)
+            ]);
+            profs = extra[0] && Array.isArray(extra[0].data) ? extra[0].data : [];
+            rats = extra[1] && Array.isArray(extra[1].data) ? extra[1].data : [];
+        } catch (err) {}
+        const nameOf = id => { const p = profs.find(x => x.id === id); return p ? p.username : 'Player'; };
+        const ratingOf = id => { const r = rats.find(x => x.player_id === id); return r ? r.rating : null; };
+        const myColor = row.white_id === myId ? 'w' : 'b';
+        mode = 'online';
+        playerColor = myColor;
+        for (const input of modeInputs) input.checked = input.value === 'online';
+        const preset = TIME_CONTROLS.find(tc => tc.base === row.base_seconds && tc.inc === row.increment_seconds);
+        clockControl = preset || {
+            id: row.base_seconds + '+' + row.increment_seconds,
+            name: customTimeName(row.base_seconds, row.increment_seconds),
+            category: catName(row.category),
+            base: row.base_seconds,
+            inc: row.increment_seconds,
+            custom: true
+        };
+        playView = 'game';
+        clearGameState();
+        stopClockTimer();
+        onlineGame = {
+            id: row.id,
+            white_id: row.white_id,
+            black_id: row.black_id,
+            myColor: myColor,
+            category: row.category,
+            base_seconds: row.base_seconds,
+            increment_seconds: row.increment_seconds,
+            rated: row.rated,
+            whiteName: nameOf(row.white_id),
+            blackName: nameOf(row.black_id),
+            whiteRating: ratingOf(row.white_id),
+            blackRating: ratingOf(row.black_id),
+            status: '',
+            result: null,
+            reason: null,
+            turn: '',
+            turn_started_at: '',
+            white_time_ms: 0,
+            black_time_ms: 0,
+            draw_offered_by: null,
+            draw_offered_at: null,
+            white_rating_before: null,
+            white_rating_after: null,
+            black_rating_before: null,
+            black_rating_after: null,
+            drawPromptAt: null,
+            drawOfferMine: false,
+            finishedShown: false
+        };
+        resultPopupShown = false;
+        note = '';
+        extraResult = null;
+        onlineApplyMoves(movesRes && Array.isArray(movesRes.data) ? movesRes.data : []);
+        updateControls();
+        if (activeTab !== 'play') setTab('play');
+        else updateTabUi();
+        applyOnlineGameRow(row, true);
+        subscribeOnlineGame();
+        startOnlineClockTicker();
+        onlinePollTimer = setInterval(syncOnlineGame, 4000);
+    } finally {
+        onlineEntering = false;
+    }
+}
+
+async function onlineSendMove(move, san, fenAfter) {
+    if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+    const gid = onlineGame.id;
+    onlineActionPending = true;
+    let data = null, error = null;
+    try {
+        const res = await sb.rpc('submit_move', {
+            p_game_id: gid,
+            p_uci: uciOf(move),
+            p_san: san,
+            p_fen_after: fenAfter
+        });
+        data = res.data;
+        error = res.error;
+    } catch (err) {
+        error = err;
+    }
+    onlineActionPending = false;
+    if (!onlineGame || onlineGame.id !== gid) return;
+    if (error) {
+        note = 'Move was not saved: ' + onlineErrorText(error);
+        render();
+        syncOnlineGame();
+        return;
+    }
+    if (data && data.accepted) {
+        syncOnlineGame();          // the new clocks and turn come from the server
+        onlineDeclareFromBoard();  // checkmate or a draw rule after this move
+    } else {
+        syncOnlineGame();          // for example a timeout: build the board from the server again
+    }
+}
+
+function onlineDeclareFromBoard() {
+    if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+    const status = getStatus(state);
+    let result = null, reason = null;
+    if (status === 'checkmate') { result = state.turn === 'w' ? 'black' : 'white'; reason = 'checkmate'; }
+    else if (status === 'stalemate') { result = 'draw'; reason = 'stalemate'; }
+    else if (status === 'fifty-move') { result = 'draw'; reason = 'fifty_moves'; }
+    else if (status === 'threefold') { result = 'draw'; reason = 'threefold_repetition'; }
+    if (!result) return;
+    const gid = onlineGame.id;
+    sb.rpc('declare_result', { p_game_id: gid, p_result: result, p_reason: reason }).then(() => {
+        if (onlineGame && onlineGame.id === gid) syncOnlineGame();
+    }, () => {});
+}
+
+async function syncOnlineGame() {
+    if (!sb || !onlineGame) return;
+    if (onlineSyncing) { onlineSyncAgain = true; return; }
+    onlineSyncing = true;
+    const gid = onlineGame.id;
+    try {
+        const results = await Promise.all([
+            sb.from('games').select('*').eq('id', gid).single(),
+            sb.from('moves').select('ply, uci').eq('game_id', gid).order('ply', { ascending: true })
+        ]);
+        if (!onlineGame || onlineGame.id !== gid) return;
+        const gameRes = results[0];
+        const movesRes = results[1];
+        if (gameRes.error || movesRes.error || !gameRes.data) return;
+        const row = gameRes.data;
+        const rows = Array.isArray(movesRes.data) ? movesRes.data : [];
+        let rebuilt = false;
+        const waitForOwnMove = onlineActionPending && gameMoves.length > rows.length;
+        if (!waitForOwnMove && rows.length !== gameMoves.length) {
+            const parsed = [];
+            let ok = true;
+            for (const r of rows) {
+                const m = moveFromUci(r.uci);
+                if (!m) { ok = false; break; }
+                parsed.push(m);
+            }
+            if (ok) {
+                const prevCount = gameMoves.length;
+                const opponentMoved = parsed.length > prevCount && ((prevCount % 2 === 0 ? 'w' : 'b') !== playerColor);
+                gameMoves = parsed;
+                rebuildGame();
+                selected = null;
+                legalForSelected = [];
+                pendingPromotion = null;
+                rebuilt = true;
+                if (opponentMoved && !isOverStatus(getStatus(state))) {
+                    playSound(getStatus(state) === 'check' ? 'check' : 'move');
+                }
+            }
+        }
+        applyOnlineGameRow(row, rebuilt);
+    } catch (err) {
+        // network problem: the next Realtime event or poll tries again
+    } finally {
+        onlineSyncing = false;
+        if (onlineSyncAgain) {
+            onlineSyncAgain = false;
+            syncOnlineGame();
+        }
+    }
+}
+
+function applyOnlineGameRow(row, rebuilt) {
+    const og = onlineGame;
+    if (!og) return;
+    const myId = onlineUser ? onlineUser.id : null;
+    const changed = row.status !== og.status || row.turn !== og.turn || row.turn_started_at !== og.turn_started_at ||
+        row.white_time_ms !== og.white_time_ms || row.black_time_ms !== og.black_time_ms ||
+        row.result !== og.result || row.reason !== og.reason ||
+        (row.draw_offered_by || null) !== (og.draw_offered_by || null) ||
+        (row.draw_offered_at || null) !== (og.draw_offered_at || null) ||
+        row.white_rating_after !== og.white_rating_after || row.black_rating_after !== og.black_rating_after;
+    if (row.turn_started_at && row.turn_started_at !== og.turn_started_at) {
+        onlineClockSkew = Date.parse(row.turn_started_at) - Date.now();
+    }
+    og.status = row.status;
+    og.result = row.result;
+    og.reason = row.reason;
+    og.turn = row.turn;
+    og.white_time_ms = row.white_time_ms;
+    og.black_time_ms = row.black_time_ms;
+    og.turn_started_at = row.turn_started_at;
+    og.draw_offered_by = row.draw_offered_by;
+    og.draw_offered_at = row.draw_offered_at;
+    og.white_rating_before = row.white_rating_before;
+    og.white_rating_after = row.white_rating_after;
+    og.black_rating_before = row.black_rating_before;
+    og.black_rating_after = row.black_rating_after;
+    // Store the clock times on the last move, so the review can show them.
+    if (row.status === 'active' && gameMoves.length > 0) {
+        const last = gameMoves[gameMoves.length - 1];
+        if (last && !last.clocks) last.clocks = { w: row.white_time_ms, b: row.black_time_ms };
+    }
+    // Draw offers.
+    const offerBy = row.draw_offered_by;
+    const offeredAtMs = row.draw_offered_at ? Date.parse(row.draw_offered_at) : 0;
+    const offerFresh = !!(offerBy && offeredAtMs && (Date.now() + onlineClockSkew - offeredAtMs) < 305000);
+    if (row.status === 'active' && offerFresh && offerBy !== myId) {
+        og.drawOfferMine = false;
+        if (og.drawPromptAt !== row.draw_offered_at) {
+            og.drawPromptAt = row.draw_offered_at;
+            showOnlineDrawDialog();
+        }
+    } else {
+        if (og.drawPromptAt) { og.drawPromptAt = null; removeOnlineDrawDialog(); }
+        if (row.status === 'active' && offerFresh && offerBy === myId) {
+            og.drawOfferMine = true;
+        } else {
+            if (og.drawOfferMine && row.status === 'active') note = 'Draw offer declined.';
+            og.drawOfferMine = false;
+        }
+    }
+    if (row.status !== 'active') {
+        if (!og.finishedShown) {
+            og.finishedShown = true;
+            onlineFinishFromServer(row);
+            refreshOnlineAfterGame();
+        } else if (changed || rebuilt) {
+            render();
+        }
+        return;
+    }
+    if (changed || rebuilt) {
+        updateOnlineGameCard();
+        render();
+        if (isGameOver() && !extraResult) onlineDeclareFromBoard();
+    }
+}
+
+function onlineResultInfo(row) {
+    const og = onlineGame || {};
+    const winner = row.result === 'white' ? 'w' : (row.result === 'black' ? 'b' : null);
+    const winnerName = winner === 'w' ? og.whiteName : og.blackName;
+    const loserName = winner === 'w' ? og.blackName : og.whiteName;
+    let text = '';
+    const reason = row.reason;
+    if (reason === 'checkmate') text = winnerName + ' wins by checkmate.';
+    else if (reason === 'resign') text = loserName + ' resigned. ' + winnerName + ' wins.';
+    else if (reason === 'timeout') text = loserName + ' ran out of time. ' + winnerName + ' wins.';
+    else if (reason === 'stalemate') text = 'Draw by stalemate.';
+    else if (reason === 'insufficient_material') text = 'Draw. Not enough material to checkmate.';
+    else if (reason === 'fifty_moves') text = 'Draw by the fifty-move rule.';
+    else if (reason === 'threefold_repetition') text = 'Draw by threefold repetition.';
+    else if (reason === 'agreement') text = 'Draw agreed.';
+    else if (reason === 'abandonment') text = loserName + ' left the game. ' + winnerName + ' wins.';
+    else if (reason === 'abort') text = 'Game aborted. No rating change.';
+    else text = winner ? winnerName + ' wins.' : 'Draw.';
+    return { text: text, winner: winner, kind: reason };
+}
+
+function onlineFinishFromServer(row) {
+    if (!onlineGame) return;
+    stopOnlineClockTicker();
+    removeOnlineDrawDialog();
+    document.querySelectorAll('.online-confirm-overlay').forEach(el => el.remove());
+    if (pendingPromotion) {
+        pendingPromotion = null;
+        document.querySelectorAll('.promotion-overlay:not(.result-overlay)').forEach(el => el.remove());
+    }
+    selected = null;
+    legalForSelected = [];
+    premove = null;
+    selectingPremove = false;
+    leavePlayBrowse();
+    clearLiveAnnotations();
+    extraResult = onlineResultInfo(row);
+    note = '';
+    render();
+    afterGameEnd();
+    updateOnlineGameCard();
+}
+
+function refreshOnlineAfterGame() {
+    if (!onlineUser) return;
+    loadOnlineAccount().then(() => {
+        renderOnlineRatings();
+        refreshOnlineLobbyUi();
+        updateOnlineGameCard();
+    });
+    if (activeTab === 'online') loadOnlineLeaderboard();
+}
+
+// ---- Clocks ----
+
+function updateOnlineClockDisplay() {
+    const og = onlineGame;
+    if (!og) return;
+    const on = !dgtLiveDisplay() && clockControl.base > 0;
+    if (clockBarEl.hidden === on) {
+        clockBarEl.hidden = !on;
+        if (activeTab === 'play' && playView === 'game') fitPlayBoard();
+    }
+    if (firstMoveBarEl) firstMoveBarEl.hidden = true;
+    if (!on) return;
+    const viewed = viewedClockTimes();
+    const over = og.status !== 'active' || isGameOver();
+    const elapsed = Math.max(0, (Date.now() + onlineClockSkew) - Date.parse(og.turn_started_at));
+    const vals = { w: og.white_time_ms, b: og.black_time_ms };
+    if (!viewed && !over) vals[og.turn] = Math.max(0, vals[og.turn] - elapsed);
+    for (const color of ['w', 'b']) {
+        const ms = viewed ? Math.max(0, viewed[color]) : Math.max(0, vals[color]);
+        clockTimeEls[color].textContent = formatClock(ms);
+        clockNameEls[color].textContent = clockLabel(color);
+        const box = clockEls[color];
+        const activeSide = !viewed && !over && og.turn === color;
+        box.classList.toggle('active', activeSide);
+        box.classList.toggle('low', ms < 20000 && ms >= 10000);
+        box.classList.toggle('critical', ms < 10000);
+        box.classList.toggle('idle', !activeSide);
+    }
+    if (!viewed && !over && vals[og.turn] <= 0) onlineClaimTimeout();
+}
+
+function onlineClaimTimeout() {
+    if (!sb || !onlineGame || onlineGame.status !== 'active' || onlineClaiming) return;
+    const now = Date.now();
+    if (now - onlineClaimAt < 1500) return;
+    onlineClaimAt = now;
+    onlineClaiming = true;
+    const gid = onlineGame.id;
+    sb.rpc('claim_timeout', { p_game_id: gid }).then(() => {
+        onlineClaiming = false;
+        if (onlineGame && onlineGame.id === gid) syncOnlineGame();
+    }, () => { onlineClaiming = false; });
+}
+
+// ---- Resign, abort and draw offers ----
+
+function showOnlineConfirm(title, text, okLabel, onOk) {
+    document.querySelectorAll('.online-confirm-overlay').forEach(el => el.remove());
+    const overlay = document.createElement('div');
+    overlay.className = 'promotion-overlay online-confirm-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog draw-dialog" role="dialog" aria-label="Confirm"></div>';
+    const dialog = overlay.firstChild;
+    const h = document.createElement('h3');
+    h.className = 'result-title';
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.className = 'result-text';
+    p.textContent = text;
+    const actions = document.createElement('div');
+    actions.className = 'result-actions';
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = 'tool-btn primary-btn';
+    ok.textContent = okLabel;
+    ok.addEventListener('click', () => { overlay.remove(); onOk(); });
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'tool-btn';
+    cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => overlay.remove());
+    actions.appendChild(ok);
+    actions.appendChild(cancel);
+    dialog.appendChild(h);
+    dialog.appendChild(p);
+    dialog.appendChild(actions);
+    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+    document.body.appendChild(overlay);
+}
+
+function onlineResign() {
+    if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+    const og = onlineGame;
+    const noMoves = gameMoves.length === 0;
+    showOnlineConfirm(
+        noMoves ? 'Abort game?' : 'Resign game?',
+        noMoves ? 'No moves were played. The game is aborted and no rating changes.' : 'You lose this game and your rating can go down.',
+        noMoves ? 'Abort game' : 'Resign',
+        async () => {
+            if (!onlineGame || onlineGame.id !== og.id || onlineGame.status !== 'active') return;
+            try {
+                const res = await sb.rpc(noMoves ? 'abort_game' : 'resign_game', { p_game_id: og.id });
+                if (res && res.error) {
+                    note = onlineErrorText(res.error);
+                    render();
+                }
+            } catch (err) {}
+            syncOnlineGame();
+        }
+    );
+}
+
+async function onlineOfferDraw() {
+    if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+    const og = onlineGame;
+    let res;
+    try {
+        res = await sb.rpc('offer_draw', { p_game_id: og.id });
+    } catch (err) {
+        res = { error: err };
+    }
+    if (!onlineGame || onlineGame.id !== og.id) return;
+    if (res.error) {
+        note = 'Could not offer a draw: ' + onlineErrorText(res.error);
+        render();
+        return;
+    }
+    if (res.data && res.data.offered) {
+        og.drawOfferMine = true;
+        note = 'Draw offer sent.';
+        render();
+        syncOnlineGame();
+    } else {
+        syncOnlineGame();
+    }
+}
+
+function removeOnlineDrawDialog() {
+    const el = document.getElementById('onlineDrawOverlay');
+    if (el) el.remove();
+}
+
+function showOnlineDrawDialog() {
+    removeOnlineDrawDialog();
+    const overlay = document.createElement('div');
+    overlay.id = 'onlineDrawOverlay';
+    overlay.className = 'promotion-overlay';
+    overlay.innerHTML = '<div class="promotion-dialog draw-dialog" role="dialog" aria-label="Draw offer"></div>';
+    const dialog = overlay.firstChild;
+    const text = document.createElement('p');
+    text.className = 'draw-text';
+    text.textContent = 'Your opponent offers a draw. Do you accept?';
+    const accept = document.createElement('button');
+    accept.type = 'button';
+    accept.className = 'tool-btn';
+    accept.textContent = 'Accept draw';
+    accept.addEventListener('click', async () => {
+        removeOnlineDrawDialog();
+        if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+        try { await sb.rpc('respond_draw', { p_game_id: onlineGame.id, p_accept: true }); } catch (err) {}
+        syncOnlineGame();
+    });
+    const decline = document.createElement('button');
+    decline.type = 'button';
+    decline.className = 'tool-btn';
+    decline.textContent = 'Decline';
+    decline.addEventListener('click', async () => {
+        removeOnlineDrawDialog();
+        if (!sb || !onlineGame || onlineGame.status !== 'active') return;
+        try { await sb.rpc('respond_draw', { p_game_id: onlineGame.id, p_accept: false }); } catch (err) {}
+        note = 'Draw offer declined.';
+        render();
+        syncOnlineGame();
+    });
+    dialog.appendChild(text);
+    dialog.appendChild(accept);
+    dialog.appendChild(decline);
+    document.body.appendChild(overlay);
+}
+
+// ---- Sign in, sign up and Google ----
+
+async function onOnlineSignInSubmit(e) {
+    e.preventDefault();
+    if (!sb) return;
+    const email = (onlineSignInEmail.value || '').trim();
+    const password = onlineSignInPassword.value || '';
+    if (!email || !password) {
+        setOnlineAuthMessage('Enter your email and password.', 'error');
+        return;
+    }
+    setOnlineAuthMessage('Signing in...', '');
+    try {
+        const { error } = await sb.auth.signInWithPassword({ email: email, password: password });
+        if (error) {
+            setOnlineAuthMessage(onlineErrorText(error), 'error');
+            return;
+        }
+        onlineSignInPassword.value = '';
+        setOnlineAuthMessage('Signed in.', 'ok');
+    } catch (err) {
+        setOnlineAuthMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineSignUpSubmit(e) {
+    e.preventDefault();
+    if (!sb) return;
+    const username = (onlineSignUpUsername.value || '').trim();
+    const email = (onlineSignUpEmail.value || '').trim();
+    const password = onlineSignUpPassword.value || '';
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) {
+        setOnlineAuthMessage('Username must be 3 to 20 letters, numbers or _.', 'error');
+        return;
+    }
+    if (!email) {
+        setOnlineAuthMessage('Enter your email address.', 'error');
+        return;
+    }
+    if (password.length < 6) {
+        setOnlineAuthMessage('Password must have at least 6 characters.', 'error');
+        return;
+    }
+    setOnlineAuthMessage('Sending the code...', '');
+    try {
+        const { data, error } = await sb.auth.signUp({
+            email: email,
+            password: password,
+            options: { data: { username: username } }
+        });
+        if (error) {
+            setOnlineAuthMessage(onlineErrorText(error), 'error');
+            return;
+        }
+        if (data && data.session) {
+            onlineSignUpForm.reset();
+            setOnlineAuthMessage('Account created and signed in.', 'ok');
+            return;
+        }
+        pendingSignUpEmail = email;
+        onlineCodeNote.textContent = 'We sent a code to ' + email + '. Enter the code from the email.';
+        onlineCodeForm.hidden = false;
+        onlineSignUpForm.hidden = true;
+        onlineCodeInput.value = '';
+        setOnlineAuthMessage('Enter the code from the email.', '');
+        onlineCodeInput.focus();
+    } catch (err) {
+        setOnlineAuthMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineCodeSubmit(e) {
+    e.preventDefault();
+    if (!sb || !pendingSignUpEmail) return;
+    const token = (onlineCodeInput.value || '').trim();
+    if (!token) {
+        setOnlineAuthMessage('Enter the code from the email.', 'error');
+        return;
+    }
+    setOnlineAuthMessage('Checking the code...', '');
+    try {
+        const { error } = await sb.auth.verifyOtp({ email: pendingSignUpEmail, token: token, type: 'signup' });
+        if (error) {
+            setOnlineAuthMessage(onlineErrorText(error), 'error');
+            return;
+        }
+        pendingSignUpEmail = null;
+        onlineCodeForm.hidden = true;
+        onlineSignUpForm.hidden = false;
+        onlineSignUpForm.reset();
+        setOnlineAuthMessage('Email verified. You are signed in.', 'ok');
+    } catch (err) {
+        setOnlineAuthMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineResend() {
+    if (!sb || !pendingSignUpEmail) return;
+    setOnlineAuthMessage('Sending a new code...', '');
+    try {
+        const { error } = await sb.auth.resend({ type: 'signup', email: pendingSignUpEmail });
+        if (error) {
+            setOnlineAuthMessage(onlineErrorText(error), 'error');
+            return;
+        }
+        setOnlineAuthMessage('A new code was sent to ' + pendingSignUpEmail + '.', 'ok');
+    } catch (err) {
+        setOnlineAuthMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineGoogle() {
+    if (!sb) return;
+    try {
+        sessionStorage.setItem('browser-chess-online-auth', '1');
+    } catch (err) {}
+    const redirectTo = location.origin + location.pathname;
+    setOnlineAuthMessage('Opening Google sign-in...', '');
+    try {
+        const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirectTo } });
+        if (error) setOnlineAuthMessage(onlineErrorText(error), 'error');
+    } catch (err) {
+        setOnlineAuthMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineRename() {
+    if (!sb || !onlineUser || !onlineProfile) return;
+    const name = (onlineNewUsername.value || '').trim();
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(name)) {
+        setOnlineAccountMessage('Username must be 3 to 20 letters, numbers or _.', 'error');
+        return;
+    }
+    try {
+        const { error } = await sb.from('profiles').update({ username: name }).eq('id', onlineUser.id);
+        if (error) {
+            setOnlineAccountMessage(onlineErrorText(error), 'error');
+            return;
+        }
+        onlineProfile.username = name;
+        setOnlineAccountMessage('Username changed.', 'ok');
+        renderOnlineAccount();
+        refreshOnlineLobbyUi();
+        updateOnlineGameCard();
+    } catch (err) {
+        setOnlineAccountMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function onOnlineSignOut() {
+    if (!sb) return;
+    if (onlineGame && onlineGame.status === 'active') {
+        setOnlineAccountMessage('Finish or resign your online game before you sign out.', 'error');
+        return;
+    }
+    if (onlineQueue) await cancelOnlineSearch(false);
+    cleanupOnlineGame();
+    setOnlineAccountMessage('');
+    setOnlineAuthMessage('');
+    try {
+        const { error } = await sb.auth.signOut();
+        if (error) setOnlineAccountMessage('Could not sign out: ' + onlineErrorText(error), 'error');
+    } catch (err) {
+        setOnlineAccountMessage(onlineErrorText(err), 'error');
+    }
+}
+
+async function handleOnlineAuthChange(event, session) {
+    if (!sb) return;
+    const user = session && session.user ? session.user : null;
+    if (event === 'SIGNED_OUT' || !user) {
+        if (onlineUser || onlineGame || onlineQueue) {
+            cleanupOnlineGame();
+            stopOnlineSearchLocal();
+        }
+        onlineUser = null;
+        onlineProfile = null;
+        onlineRatings = [];
+        renderOnlineAccount();
+        refreshOnlineLobbyUi();
+        return;
+    }
+    const isNewUser = !onlineUser || onlineUser.id !== user.id;
+    onlineUser = user;
+    try { if (session && session.access_token) sb.realtime.setAuth(session.access_token); } catch (err) {}
+    if (!isNewUser) {
+        refreshOnlineLobbyUi();
+        return;
+    }
+    await loadOnlineAccount();
+    renderOnlineAccount();
+    refreshOnlineLobbyUi();
+    let returned = false;
+    try {
+        returned = sessionStorage.getItem('browser-chess-online-auth') === '1';
+        if (returned) sessionStorage.removeItem('browser-chess-online-auth');
+    } catch (err) {}
+    if (returned) setTab('online');
+    if (!onlineGame && !(playView === 'game' && !isGameOver())) {
+        const gid = await findMyActiveOnlineGame();
+        if (gid && !onlineGame && onlineUser && onlineUser.id === user.id) {
+            await enterOnlineGame(gid);
+            if (onlineGame) setTab('play');
+        }
+    }
+}
+
+// ---- Start-up ----
+
+function bindOnlineEvents() {
+    if (onlineSignInForm) onlineSignInForm.addEventListener('submit', onOnlineSignInSubmit);
+    if (onlineSignUpForm) onlineSignUpForm.addEventListener('submit', onOnlineSignUpSubmit);
+    if (onlineCodeForm) onlineCodeForm.addEventListener('submit', onOnlineCodeSubmit);
+    if (onlineResendBtn) onlineResendBtn.addEventListener('click', onOnlineResend);
+    if (onlineCodeCancelBtn) onlineCodeCancelBtn.addEventListener('click', () => {
+        pendingSignUpEmail = null;
+        if (onlineCodeForm) onlineCodeForm.hidden = true;
+        if (onlineSignUpForm) onlineSignUpForm.hidden = false;
+        setOnlineAuthMessage('');
+    });
+    if (onlineGoogleBtn) onlineGoogleBtn.addEventListener('click', onOnlineGoogle);
+    if (onlineRenameBtn) onlineRenameBtn.addEventListener('click', onOnlineRename);
+    if (onlineSignOutBtn) onlineSignOutBtn.addEventListener('click', onOnlineSignOut);
+    if (onlinePlaySignInBtn) onlinePlaySignInBtn.addEventListener('click', () => setTab('online'));
+    if (onlineCancelSearchBtn) onlineCancelSearchBtn.addEventListener('click', () => cancelOnlineSearch(false));
+    if (onlineBoardTabsEl) onlineBoardTabsEl.addEventListener('click', e => {
+        const btn = e.target.closest('.seg-pill');
+        if (!btn) return;
+        onlineLeaderCategory = btn.dataset.cat || 'bullet';
+        for (const b of onlineBoardTabsEl.querySelectorAll('.seg-pill')) b.classList.toggle('active', b === btn);
+        loadOnlineLeaderboard();
+    });
+}
+
+function onlineLibraryMissing() {
+    if (onlineAuthEl) onlineAuthEl.hidden = true;
+    if (onlineLeaderboardCard) onlineLeaderboardCard.hidden = true;
+    if (onlineUnavailableEl) onlineUnavailableEl.hidden = false;
+    refreshOnlineLobbyUi();
+}
+
+async function initOnline() {
+    bindOnlineEvents();
+    if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+        onlineLibraryMissing();
+        return;
+    }
+    try {
+        sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    } catch (err) {
+        sb = null;
+        onlineLibraryMissing();
+        return;
+    }
+    sb.auth.onAuthStateChange((event, session) => {
+        // Do other Supabase calls outside the callback.
+        setTimeout(() => { handleOnlineAuthChange(event, session); }, 0);
+    });
+    let session = null;
+    try {
+        const res = await sb.auth.getSession();
+        session = res && res.data ? res.data.session : null;
+    } catch (err) {
+        session = null;
+    }
+    handleOnlineAuthChange('INITIAL_SESSION', session);
+    loadOnlineLeaderboard();
+}
+

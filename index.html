@@ -1376,7 +1376,7 @@ body.piece-dragging * {
 
 .seg-modes {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
 }
 
@@ -2646,6 +2646,147 @@ body.piece-dragging * {
         justify-content: center;
     }
 }
+
+/* ---- Online play ---- */
+.online-page {
+    max-width: 980px;
+    width: 100%;
+    margin: 0 auto;
+}
+.online-auth,
+.online-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    align-items: start;
+}
+.online-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.online-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 0.86rem;
+}
+.online-field input {
+    width: 100%;
+    padding: 9px 10px;
+    font-family: inherit;
+    font-size: 0.95rem;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+}
+.online-field input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+.online-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.online-sep {
+    margin: 12px 0 10px;
+    color: var(--muted);
+    font-size: 0.82rem;
+    text-align: center;
+}
+.online-message {
+    min-height: 1.2em;
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 0.88rem;
+}
+.online-message.error { color: var(--danger); }
+.online-message.ok { color: var(--accent); }
+.online-user { margin: 0 0 12px; }
+.online-user strong { color: var(--accent); }
+.online-rename {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+.online-rename .online-field { flex: 1 1 160px; }
+.online-ratings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.online-rating {
+    padding: 10px 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.online-rating-name {
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+.online-rating-value {
+    font-size: 1.45rem;
+    font-weight: 700;
+    line-height: 1.25;
+}
+.online-rating-sub {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+.online-leaderboard-card { margin-top: 14px; }
+.online-leader-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+.online-leader-head h2 { margin: 0; }
+.online-table-wrap { overflow-x: auto; }
+.online-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+}
+.online-table th,
+.online-table td {
+    padding: 7px 10px;
+    text-align: left;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+}
+.online-table th {
+    color: var(--muted);
+    font-size: 0.74rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+}
+.online-table th.num,
+.online-table td.num { text-align: right; }
+.online-table tr.me td { color: var(--accent); font-weight: 600; }
+.online-play-search {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+}
+.online-play-search p { margin: 0; flex: 1 1 200px; }
+@media (max-width: 700px) {
+    .online-auth,
+    .online-grid { grid-template-columns: 1fr; }
+    .online-leader-head { align-items: flex-start; flex-direction: column; }
+}
     </style>
 </head>
 <body>
@@ -2667,6 +2808,7 @@ body.piece-dragging * {
                 <button class="tab-btn" id="tab-play" role="tab" type="button" data-tab="play" aria-selected="false" aria-controls="boardSection playPanel" tabindex="-1">Play</button>
                 <button class="tab-btn" id="tab-review" role="tab" type="button" data-tab="review" aria-selected="false" aria-controls="boardSection reviewPanel" tabindex="-1">Review</button>
                 <button class="tab-btn" id="tab-history" role="tab" type="button" data-tab="history" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History</button>
+                <button class="tab-btn" id="tab-online" role="tab" type="button" data-tab="online" aria-selected="false" aria-controls="onlinePanel" tabindex="-1">Online</button>
                 <button class="tab-btn" id="tab-settings" role="tab" type="button" data-tab="settings" aria-selected="false" aria-controls="settingsPanel" tabindex="-1">Settings</button>
             </nav>
         </header>
@@ -2725,6 +2867,11 @@ body.piece-dragging * {
                 </div>
 
                 <aside class="side-panel" id="sidePanel" data-view="play">
+                    <div class="panel-card play-only" id="onlineGameCard" hidden>
+                        <h2>Online game</h2>
+                        <p id="onlineGameInfo" class="empty-text"></p>
+                    </div>
+
                     <div class="panel-card play-only">
                         <h2>Captured pieces</h2>
                         <div class="captured-row"><span class="captured-label">White took:</span> <span id="capturedByWhite"></span></div>
@@ -2835,7 +2982,7 @@ body.piece-dragging * {
             <div id="playLobby" class="lobby">
                 <div class="lobby-head">
                     <h1>Play</h1>
-                    <p>Pick your game, then press Start game. You play on this device.</p>
+                    <p>Pick your game, then press Start game. Two players and the computer play on this device; Play online finds another player.</p>
                 </div>
                 <div class="lobby-grid">
                     <div class="panel-card setup-card setup-opponent">
@@ -2848,6 +2995,10 @@ body.piece-dragging * {
                             <label class="seg-opt">
                                 <input type="radio" name="mode" value="pvc" />
                                 <span class="seg-card"><strong>Play computer</strong><small>Play against the engine</small></span>
+                            </label>
+                            <label class="seg-opt">
+                                <input type="radio" name="mode" value="online" />
+                                <span class="seg-card"><strong>Play online</strong><small>Play a player on another device</small></span>
                             </label>
                         </div>
                     </div>
@@ -2863,6 +3014,17 @@ body.piece-dragging * {
                         <div class="setup-row">
                             <label class="setup-label" for="ratingSelect">Rating</label>
                             <select id="ratingSelect"></select>
+                        </div>
+                    </div>
+                    <div class="panel-card setup-card" id="onlinePlayCard" hidden>
+                        <h2>Online game</h2>
+                        <p id="onlinePlayStatus" class="empty-text"></p>
+                        <div id="onlinePlaySignedOut" hidden>
+                            <button id="onlinePlaySignInBtn" class="tool-btn primary-btn" type="button">Sign in</button>
+                        </div>
+                        <div id="onlinePlaySearch" class="online-play-search" hidden>
+                            <p id="onlineSearchNote" class="empty-text"></p>
+                            <button id="onlineCancelSearchBtn" class="tool-btn" type="button">Cancel search</button>
                         </div>
                     </div>
                     <div class="panel-card setup-card setup-time">
@@ -3005,6 +3167,97 @@ body.piece-dragging * {
             </div>
         </section>
 
+        <section id="onlinePanel" class="tab-panel online-panel" role="tabpanel" aria-labelledby="tab-online" hidden>
+            <div class="online-page">
+                <div class="lobby-head">
+                    <h1>Online</h1>
+                    <p>Sign in or create an account to play online with another player. Your ratings and the leaderboard are here.</p>
+                </div>
+                <div id="onlineUnavailable" class="panel-card" hidden>
+                    <p class="empty-text">Online play is not available right now. Check your internet connection and reload the page.</p>
+                </div>
+                <p id="onlineAuthMessage" class="online-message" role="status"></p>
+                <div id="onlineAuth" class="online-auth">
+                    <div class="panel-card">
+                        <h2>Sign in</h2>
+                        <form id="onlineSignInForm" class="online-form">
+                            <label class="online-field">Email
+                                <input id="onlineSignInEmail" type="email" autocomplete="email" required />
+                            </label>
+                            <label class="online-field">Password
+                                <input id="onlineSignInPassword" type="password" autocomplete="current-password" required />
+                            </label>
+                            <div class="online-actions">
+                                <button class="tool-btn primary-btn" type="submit">Sign in</button>
+                            </div>
+                        </form>
+                        <div class="online-sep">or</div>
+                        <button id="onlineGoogleBtn" class="tool-btn" type="button">Sign in with Google</button>
+                    </div>
+                    <div class="panel-card">
+                        <h2>Create account</h2>
+                        <form id="onlineSignUpForm" class="online-form">
+                            <label class="online-field">Username (3 to 20 letters, numbers or _)
+                                <input id="onlineSignUpUsername" type="text" maxlength="20" minlength="3" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" required />
+                            </label>
+                            <label class="online-field">Email
+                                <input id="onlineSignUpEmail" type="email" autocomplete="email" required />
+                            </label>
+                            <label class="online-field">Password (at least 6 characters)
+                                <input id="onlineSignUpPassword" type="password" minlength="6" autocomplete="new-password" required />
+                            </label>
+                            <div class="online-actions">
+                                <button class="tool-btn primary-btn" type="submit">Send code</button>
+                            </div>
+                        </form>
+                        <form id="onlineCodeForm" class="online-form" hidden>
+                            <p id="onlineCodeNote" class="empty-text"></p>
+                            <label class="online-field">Code from the email
+                                <input id="onlineCodeInput" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="12" required />
+                            </label>
+                            <div class="online-actions">
+                                <button class="tool-btn primary-btn" type="submit">Verify email</button>
+                                <button id="onlineResendBtn" class="tool-btn" type="button">Send a new code</button>
+                                <button id="onlineCodeCancelBtn" class="tool-btn" type="button">Cancel</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+                <div id="onlineAccount" hidden>
+                    <div class="online-grid">
+                        <div class="panel-card">
+                            <h2>Account</h2>
+                            <p class="online-user">Signed in as <strong id="onlineUsername"></strong></p>
+                            <div class="online-rename">
+                                <label class="online-field">Username
+                                    <input id="onlineNewUsername" type="text" maxlength="20" minlength="3" pattern="[A-Za-z0-9_]{3,20}" autocomplete="username" />
+                                </label>
+                                <button id="onlineRenameBtn" class="tool-btn" type="button">Change username</button>
+                            </div>
+                            <button id="onlineSignOutBtn" class="tool-btn" type="button">Sign out</button>
+                            <p id="onlineAccountMessage" class="online-message" role="status"></p>
+                        </div>
+                        <div class="panel-card">
+                            <h2>Your ratings</h2>
+                            <div id="onlineRatings" class="online-ratings"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="panel-card online-leaderboard-card" id="onlineLeaderboardCard">
+                    <div class="online-leader-head">
+                        <h2>Leaderboard</h2>
+                        <div class="seg" id="onlineBoardTabs" role="group" aria-label="Leaderboard category">
+                            <button class="seg-pill active" type="button" data-cat="bullet">Bullet</button>
+                            <button class="seg-pill" type="button" data-cat="blitz">Blitz</button>
+                            <button class="seg-pill" type="button" data-cat="rapid">Rapid</button>
+                            <button class="seg-pill" type="button" data-cat="classical">Classical</button>
+                        </div>
+                    </div>
+                    <div id="onlineLeaderboard" class="online-leaderboard"></div>
+                </div>
+            </div>
+        </section>
+
         <section id="settingsPanel" class="tab-panel settings-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
             <div class="panel-card">
                 <h2>Game display</h2>
@@ -3079,9 +3332,11 @@ body.piece-dragging * {
         <footer class="site-footer">© 2026 Wriddhi Nandan</footer>
     </main>
 
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
     <script src="book.js"></script>
     <script src="chess.js"></script>
     <script src="dgt.js"></script>
+    <script src="online.js"></script>
     <script>
 // Browser UI for the chess game. Uses the rules and engine in chess.js.
 
@@ -3637,6 +3892,73 @@ const clockBarEl = document.getElementById('clockBar');
 const clockEls = { w: document.getElementById('clockWhite'), b: document.getElementById('clockBlack') };
 const clockTimeEls = { w: document.getElementById('clockWhiteTime'), b: document.getElementById('clockBlackTime') };
 const clockNameEls = { w: document.getElementById('clockWhiteName'), b: document.getElementById('clockBlackName') };
+
+// ---- Online play: Supabase client, account and game state ----
+const SUPABASE_URL = 'https://qccslpqvgskeqmaehtgn.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_fjHqJ-6d9dvLJjxWHeocbA_FWZyG5n7';
+const ONLINE_CATEGORIES = [
+    { id: 'bullet', name: 'Bullet' },
+    { id: 'blitz', name: 'Blitz' },
+    { id: 'rapid', name: 'Rapid' },
+    { id: 'classical', name: 'Classical' }
+];
+let sb = null;                   // Supabase client, or null when the library is not loaded
+let onlineUser = null;           // signed-in account, or null
+let onlineProfile = null;        // { id, username }
+let onlineRatings = [];          // rows from player_ratings for the signed-in player
+let onlineLeaderCategory = 'bullet';
+let onlineLeaderSeq = 0;         // guards against a stale leaderboard answer
+let pendingSignUpEmail = null;   // email that waits for the verification code
+let onlineGame = null;           // the online game on the board, or null
+let onlineGameChannel = null;    // Realtime channel for the game and its moves
+let onlinePollTimer = null;      // slow fallback sync while an online game is open
+let onlineClockInterval = null;  // clock display tick while an online game is open
+let onlineClockSkew = 0;         // server time minus this computer's time, in milliseconds
+let onlineActionPending = false; // true while submit_move is on the way
+let onlineClaiming = false;      // true while claim_timeout is on the way
+let onlineClaimAt = 0;           // time of the last claim_timeout call
+let onlineSyncing = false;
+let onlineSyncAgain = false;
+let onlineEntering = false;
+let onlineQueue = null;          // { base, inc, category, name } while searching for an opponent
+let onlineQueueChannel = null;
+let onlineHeartbeatTimer = null;
+const onlinePanelEl = document.getElementById('onlinePanel');
+const onlineUnavailableEl = document.getElementById('onlineUnavailable');
+const onlineAuthEl = document.getElementById('onlineAuth');
+const onlineAuthMessageEl = document.getElementById('onlineAuthMessage');
+const onlineAccountEl = document.getElementById('onlineAccount');
+const onlineUsernameEl = document.getElementById('onlineUsername');
+const onlineAccountMessageEl = document.getElementById('onlineAccountMessage');
+const onlineRatingsEl = document.getElementById('onlineRatings');
+const onlineLeaderboardEl = document.getElementById('onlineLeaderboard');
+const onlineLeaderboardCard = document.getElementById('onlineLeaderboardCard');
+const onlineBoardTabsEl = document.getElementById('onlineBoardTabs');
+const onlineSignInForm = document.getElementById('onlineSignInForm');
+const onlineSignInEmail = document.getElementById('onlineSignInEmail');
+const onlineSignInPassword = document.getElementById('onlineSignInPassword');
+const onlineSignUpForm = document.getElementById('onlineSignUpForm');
+const onlineSignUpUsername = document.getElementById('onlineSignUpUsername');
+const onlineSignUpEmail = document.getElementById('onlineSignUpEmail');
+const onlineSignUpPassword = document.getElementById('onlineSignUpPassword');
+const onlineCodeForm = document.getElementById('onlineCodeForm');
+const onlineCodeNote = document.getElementById('onlineCodeNote');
+const onlineCodeInput = document.getElementById('onlineCodeInput');
+const onlineResendBtn = document.getElementById('onlineResendBtn');
+const onlineCodeCancelBtn = document.getElementById('onlineCodeCancelBtn');
+const onlineGoogleBtn = document.getElementById('onlineGoogleBtn');
+const onlineNewUsername = document.getElementById('onlineNewUsername');
+const onlineRenameBtn = document.getElementById('onlineRenameBtn');
+const onlineSignOutBtn = document.getElementById('onlineSignOutBtn');
+const onlinePlayCard = document.getElementById('onlinePlayCard');
+const onlinePlayStatus = document.getElementById('onlinePlayStatus');
+const onlinePlaySignedOut = document.getElementById('onlinePlaySignedOut');
+const onlinePlaySignInBtn = document.getElementById('onlinePlaySignInBtn');
+const onlinePlaySearch = document.getElementById('onlinePlaySearch');
+const onlineSearchNote = document.getElementById('onlineSearchNote');
+const onlineCancelSearchBtn = document.getElementById('onlineCancelSearchBtn');
+const onlineGameCard = document.getElementById('onlineGameCard');
+const onlineGameInfoEl = document.getElementById('onlineGameInfo');
 const historyStatsEl = document.getElementById('historyStats');
 const historyListEl = document.getElementById('historyList');
 const historyClearBtn = document.getElementById('historyClearBtn');
@@ -3783,8 +4105,8 @@ function inReview() {
     return activeTab === 'review' && (isGameOver() || freeAnalysis);
 }
 
-// ---- Tabs: Home, Play, Review, History and Settings ----
-const TABS = ['home', 'play', 'review', 'history', 'settings'];
+// ---- Tabs: Home, Play, Review, History, Online and Settings ----
+const TABS = ['home', 'play', 'review', 'history', 'online', 'settings'];
 
 // Show the analysis card in the Review tab, or the "no analysis yet" card.
 function syncReviewCard() {
@@ -3853,6 +4175,7 @@ function setTab(name, opts) {
     }
     updateTabUi();
     if (activeTab === 'history') renderHistory();
+    if (activeTab === 'online') refreshOnlineTab();
     if (changed) render();
     updateButtons();
     if (activeTab === 'play' || activeTab === 'review') updateEvalBar();
@@ -3874,6 +4197,7 @@ function updateTabUi() {
     reviewPanelEl.hidden = activeTab !== 'review';
     historyPanelEl.hidden = activeTab !== 'history';
     settingsPanelEl.hidden = activeTab !== 'settings';
+    onlinePanelEl.hidden = activeTab !== 'online';
     sidePanelEl.dataset.view = activeTab === 'review' ? 'review' : 'play';
     playLobbyEl.hidden = playView !== 'lobby';
     playGameBarEl.hidden = activeTab !== 'play' || playView !== 'game';
@@ -4367,7 +4691,8 @@ function renderStatus(status) {
     const computerTurn = mode === 'pvc' && state.turn === computerColor();
     // True while the player looks at an earlier move of the Play game.
     const browsing = !inReview() && viewState && activeTab === 'play';
-    turnEl.textContent = colorName(state.turn) + (computerTurn ? ' (computer)' : '') + ' to move';
+    const onlineTurn = mode === 'online' && onlineGame ? (state.turn === playerColor ? ' (You)' : ' (Opponent)') : '';
+    turnEl.textContent = colorName(state.turn) + (computerTurn ? ' (computer)' : '') + onlineTurn + ' to move';
     const browsingText = viewPly <= 0
         ? 'Viewing the starting position. Press the right arrow key to go forward.'
         : `Viewing move ${viewPly} of ${gameMoves.length}. Press the right arrow key to go forward.`;
@@ -4483,6 +4808,7 @@ function renderCaptured() {
 // are no premoves.
 function premoveSide() {
     if (inReview() || viewState || extraResult || pendingPromotion || isGameOver()) return null;
+    if (mode === 'online') return null;
     if (mode === 'pvc') return state.turn === computerColor() ? playerColor : null;
     return opposite(state.turn);
 }
@@ -4554,6 +4880,10 @@ function onSquareClick(r, c) {
     // On the Review tab the board only reviews; game moves are made on the Play tab.
     if (activeTab !== 'play' && !inReview()) return;
     if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    if (mode === 'online' && activeTab === 'play' && !onlineCanMove()) {
+        if (selected || premove) { selected = null; legalForSelected = []; render(); }
+        return;
+    }
     const shown = activeState();
     const status = getStatus(shown);
     if (isOverStatus(status)) return;
@@ -4657,6 +4987,7 @@ function onPiecePointerDown(e, r, c) {
     if (dragging || e.button !== 0) return;
     if (activeTab !== 'play' && !inReview()) return;
     if (pendingPromotion || (!inReview() && viewState) || (!viewState && extraResult)) return;
+    if (mode === 'online' && activeTab === 'play' && !onlineCanMove()) return;
     const shown = activeState();
     const status = getStatus(shown);
     if (isOverStatus(status)) return;
@@ -4867,12 +5198,18 @@ function doMove(move) {
     leavePlayBrowse();
     // A move clears the right-click arrows and square shades in Play.
     clearLiveAnnotations();
+    const onlineMove = mode === 'online';
+    let onlineSan = null;
+    if (onlineMove) {
+        if (!onlineCanMove()) return;
+        onlineSan = toSAN(state, move);
+    }
     const piece = state.board[move.from.r][move.from.c];
     // Take the time used for this move from the mover's clock. If the clock is
     // empty before the move is completed, the mover loses on time. During a
     // first-move countdown no clock runs; the clocks start after both first moves.
     const firstMoveWasRunning = firstMoveRunning;
-    if (clockRunning && clockEnabled()) {
+    if (!onlineMove && clockRunning && clockEnabled()) {
         chargeClock();
         if (clocks[state.turn] <= 0) {
             flagPlayer(state.turn);
@@ -4905,7 +5242,7 @@ function doMove(move) {
             firstMoveRunning = false;
             firstMoveLeft = 0;
         }
-        if (clockEnabled() && !isGameOver()) {
+        if (!onlineMove && clockEnabled() && !isGameOver()) {
             if (firstMoveGraceApplies()) {
                 firstMoveRunning = true;
                 firstMoveLeft = firstMoveSec * 1000;
@@ -4919,7 +5256,7 @@ function doMove(move) {
             }
         }
         // Add the increment to the mover's clock.
-        if (clockEnabled() && (clockRunning || countdownMove)) {
+        if (!onlineMove && clockEnabled() && (clockRunning || countdownMove)) {
             clocks[piece.color] += clockControl.inc * 1000;
             if (clockRunning) clockLast = performance.now();
             // Keep the clock times at this position, so the review can show them.
@@ -4959,11 +5296,13 @@ function doMove(move) {
         if (isGameOver()) {
             premove = null;
             pauseClock();
+            if (onlineMove) onlineSendMove(move, onlineSan, toFEN(state));
             render();
             afterGameEnd();
             return;
         }
         render();
+        if (onlineMove) onlineSendMove(move, onlineSan, toFEN(state));
         // Play a premove set for the side that is to move now. If it is not
         // legal any more, it is dropped and the board is drawn again.
         if (premove && premove.color === state.turn) {
@@ -4977,6 +5316,7 @@ function doMove(move) {
 // Text for the end of the game: { title, text, winner } or null while the game runs.
 function resultInfo() {
     if (extraResult) {
+        if (extraResult.kind === 'abort') return { title: 'Game aborted', text: extraResult.text, winner: null };
         const title = extraResult.kind === 'timeout'
             ? (extraResult.winner ? 'Time out' : 'Draw')
             : (extraResult.winner ? (extraResult.text.indexOf('resigned') >= 0 ? 'Resignation' : 'Game over') : 'Draw');
@@ -5050,8 +5390,8 @@ function afterGameEnd() {
     const info = resultInfo();
     if (!info) return;
     resultPopupShown = true;
-    if (!info.winner) playSound('draw');
-    else if (mode === 'pvc') playSound(info.winner === playerColor ? 'win' : 'lose');
+    if (!info.winner) playSound(extraResult && extraResult.kind === 'abort' ? 'move' : 'draw');
+    else if (mode === 'pvc' || mode === 'online') playSound(info.winner === playerColor ? 'win' : 'lose');
     else playSound('win');
     showResultPopup();
     if (!historyId) recordGameInHistory();
@@ -5169,6 +5509,11 @@ function chargeClock() {
 
 // Name shown on the clock: the color, and who plays it in Play computer mode.
 function clockLabel(color) {
+    if (mode === 'online') {
+        if (!onlineGame) return colorName(color);
+        if (color === playerColor) return colorName(color) + ' (You)';
+        return colorName(color) + ' (' + (color === 'w' ? onlineGame.whiteName : onlineGame.blackName) + ')';
+    }
     if (mode !== 'pvc') return colorName(color);
     if (color === computerColor()) return colorName(color) + ' (Computer ' + (computerLevel ? computerLevel.rating : '') + ')';
     return colorName(color) + ' (You)';
@@ -5201,6 +5546,10 @@ function viewedClockTimes() {
 }
 
 function updateClockDisplay() {
+    if (mode === 'online' && onlineGame && activeTab === 'play' && playView === 'game') {
+        updateOnlineClockDisplay();
+        return;
+    }
     const viewed = viewedClockTimes();
     const on = dgtLiveDisplay() ? false : (viewed ? true : clockEnabled());
     if (clockBarEl.hidden === on) {
@@ -5385,6 +5734,7 @@ function clearGameState() {
 
 // Start a new game with the options picked on the Play page and show the board.
 function startNewGame() {
+    if (onlineGame) cleanupOnlineGame();
     playView = 'game';
     clearGameState();
     resetClocks();
@@ -5398,10 +5748,17 @@ function startNewGame() {
 
 // Leave the game and go back to the Play options page.
 function goToPlayLobby() {
+    if (mode === 'online' && onlineGame && onlineGame.status === 'active') {
+        note = 'The online game is still in progress. Finish it, or resign first.';
+        render();
+        return;
+    }
+    if (onlineGame) cleanupOnlineGame();
     playView = 'lobby';
     clearGameState();
     resetClocks();
     saveGame(); // clears the saved game
+    updateControls();
     updateTabUi();
     render();
     updateButtons();
@@ -5761,10 +6118,22 @@ function showComputerDrawOffer() {
 }
 
 function updateControls() {
+    const online = mode === 'online';
     ratingSelect.disabled = mode !== 'pvc';
     sideGroupEl.hidden = mode !== 'pvc';
     if (computerOptionsEl) computerOptionsEl.hidden = mode !== 'pvc';
+    if (timeChipsEl) {
+        for (const group of timeChipsEl.querySelectorAll('.tc-group')) {
+            if (group.dataset.category === 'Custom') group.hidden = online;
+        }
+    }
+    // Online games use the preset time controls (30 seconds to 3 hours).
+    if (online && (clockControl.custom || clockControl.base < 30 || clockControl.base > 10800 || clockControl.inc > 180)) {
+        clockControl = findTimeControl('5+0') || TIME_CONTROLS[1];
+        if (timeSelect) timeSelect.value = clockControl.id;
+    }
     syncTimeChips();
+    refreshOnlineLobbyUi();
 }
 
 // Highlight the time control chip that matches clockControl.
@@ -5776,8 +6145,9 @@ function syncTimeChips() {
         btn.classList.toggle('active', on);
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
-    if (customTimeEl) customTimeEl.hidden = !clockControl.custom;
-    if (firstMoveRowEl) firstMoveRowEl.hidden = !(clockControl.base > 0);
+    const online = mode === 'online';
+    if (customTimeEl) customTimeEl.hidden = !clockControl.custom || online;
+    if (firstMoveRowEl) firstMoveRowEl.hidden = !(clockControl.base > 0) || online;
 }
 
 function clampFirstMoveSec(value) {
@@ -5800,12 +6170,14 @@ if (firstMoveInputEl) {
     });
 }
 
-// Custom time: a starting time from minutes + seconds, and an increment in seconds.
-function customTimeCategory(base) {
-    if (base <= 0) return 'Blitz';
-    if (base < 180) return 'Bullet';
-    if (base < 600) return 'Blitz';
-    if (base < 1800) return 'Rapid';
+// Speed category of a time control. Estimated length in seconds = base + 40 * increment.
+// Under 3 minutes = Bullet, under 10 minutes = Blitz, under 30 minutes = Rapid, else Classical.
+function customTimeCategory(base, inc) {
+    if (!(base > 0)) return 'Blitz';
+    const estimated = base + 40 * Math.max(0, inc || 0);
+    if (estimated < 180) return 'Bullet';
+    if (estimated < 600) return 'Blitz';
+    if (estimated < 1800) return 'Rapid';
     return 'Classical';
 }
 
@@ -5825,7 +6197,7 @@ function makeCustomTime() {
     return {
         id: 'custom:' + base + ':' + inc,
         name: customTimeName(base, inc),
-        category: customTimeCategory(base),
+        category: customTimeCategory(base, inc),
         base,
         inc,
         custom: true
@@ -5841,7 +6213,7 @@ function customTimeFromId(id) {
     return {
         id: 'custom:' + base + ':' + inc,
         name: customTimeName(base, inc),
-        category: customTimeCategory(base),
+        category: customTimeCategory(base, inc),
         base,
         inc,
         custom: true
@@ -6023,9 +6395,12 @@ function formatEval(cp) {
 function updateButtons() {
     const over = isGameOver();
     const busy = over || thinking || !!viewState || !!pendingPromotion;
-    resignBtn.disabled = busy;
-    drawBtn.disabled = busy;
-    takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview() && !viewState);
+    const online = mode === 'online';
+    const onlineActive = online && !!onlineGame && onlineGame.status === 'active';
+    resignBtn.disabled = online ? (busy || !onlineActive) : busy;
+    drawBtn.disabled = online ? (busy || !onlineActive) : busy;
+    takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview() && !viewState) || online;
+    resetBtn.disabled = onlineActive;
     // The Analyze button is green only when it can start a new analysis: a game
     // with no analysis yet, or a game analyzed at a lower depth than the depth
     // picked now. A game that is already analyzed at this depth or deeper shows
@@ -6084,6 +6459,7 @@ function updateButtons() {
     soundToggleBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
     if (settingsDepthSelect) settingsDepthSelect.disabled = analyzing;
     exportBtn.disabled = state.history.length === 0;
+    updateOnlineGameCard();
 }
 
 // Game result for PGN: '1-0' (White wins), '0-1' (Black wins), '1/2-1/2' (draw) or '*'.
@@ -6175,6 +6551,10 @@ if (dgtExportBtn) dgtExportBtn.addEventListener('click', exportDgtPGN);
 // lose it. Saves the moves, the mode and settings, and the time on the clocks.
 function saveGame() {
     try {
+        if (mode === 'online') {
+            localStorage.removeItem(SAVE_KEY);
+            return;
+        }
         if (gameMoves.length === 0) {
             localStorage.removeItem(SAVE_KEY);
             return;
@@ -6329,6 +6709,7 @@ function historyResultText(entry) {
     if (entry.result === '1-0' || entry.result === '0-1') {
         const winner = entry.result === '1-0' ? 'w' : 'b';
         if (entry.mode === 'pvc') return winner === entry.playerColor ? 'You won' : 'Computer won';
+        if (entry.mode === 'online') return winner === entry.playerColor ? 'You won' : 'Opponent won';
         return (winner === 'w' ? 'White' : 'Black') + ' won';
     }
     if (entry.result === '1/2-1/2') return 'Draw';
@@ -6357,15 +6738,18 @@ function renderHistory() {
         return;
     }
     let wins = 0, losses = 0, pvcDraws = 0, whiteWins = 0, blackWins = 0, pvpDraws = 0;
-    let pvcCount = 0, pvpCount = 0, accSum = 0, accCount = 0;
+    let pvcCount = 0, pvpCount = 0, onlineCount = 0, onlineWins = 0, onlineLosses = 0, onlineDraws = 0, accSum = 0, accCount = 0;
     for (const e of list) {
-        if (e.mode === 'pvc') pvcCount++; else pvpCount++;
+        if (e.mode === 'pvc') pvcCount++; else if (e.mode === 'online') onlineCount++; else pvpCount++;
         const winner = e.result === '1-0' ? 'w' : (e.result === '0-1' ? 'b' : null);
         if (winner) {
             if (e.mode === 'pvc') { if (winner === e.playerColor) wins++; else losses++; }
+            else if (e.mode === 'online') { if (winner === e.playerColor) onlineWins++; else onlineLosses++; }
             else if (winner === 'w') whiteWins++; else blackWins++;
         } else if (e.result === '1/2-1/2') {
-            if (e.mode === 'pvc') pvcDraws++; else pvpDraws++;
+            if (e.mode === 'pvc') pvcDraws++;
+            else if (e.mode === 'online') onlineDraws++;
+            else pvpDraws++;
         }
         if (e.accuracy) {
             if (typeof e.accuracy.w === 'number') { accSum += e.accuracy.w; accCount++; }
@@ -6397,6 +6781,11 @@ function renderHistory() {
         addStat(blackWins, 'Black wins');
         addStat(pvpDraws, 'Draws');
     }
+    if (onlineCount > 0) {
+        addStat(onlineWins, 'Online wins');
+        addStat(onlineLosses, 'Online losses');
+        addStat(onlineDraws, 'Online draws');
+    }
     if (accCount > 0) addStat((accSum / accCount).toFixed(1) + '%', 'Average accuracy');
 
     for (const e of list) {
@@ -6409,7 +6798,7 @@ function renderHistory() {
         // Small board with the final position. When the player had Black against
         // the computer, the board is turned so Black is at the bottom, as in Play.
         const finalState = replayHistoryEntry(e);
-        const flipMini = e.mode === 'pvc' && e.playerColor === 'b';
+        const flipMini = (e.mode === 'pvc' || e.mode === 'online') && e.playerColor === 'b';
         const mini = document.createElement('div');
         mini.className = 'mini-board';
         mini.setAttribute('aria-hidden', 'true');
@@ -6441,10 +6830,10 @@ function renderHistory() {
         title.className = 'game-title';
         title.textContent = e.mode === 'pvc'
             ? 'You vs Computer (' + (e.rating || '?') + ')'
-            : 'Two players';
+            : (e.mode === 'online' ? 'Online game' : 'Two players');
         const winner = e.result === '1-0' ? 'w' : (e.result === '0-1' ? 'b' : null);
         let kind = 'open';
-        if (winner) kind = e.mode === 'pvc' ? (winner === e.playerColor ? 'win' : 'loss') : 'win';
+        if (winner) kind = (e.mode === 'pvc' || e.mode === 'online') ? (winner === e.playerColor ? 'win' : 'loss') : 'win';
         else if (e.result === '1/2-1/2') kind = 'draw';
         const badge = document.createElement('span');
         badge.className = 'game-result ' + kind;
@@ -6512,7 +6901,8 @@ function loadHistoryEntry(id) {
     const entry = loadHistory().find(e => e.id === id);
     if (!entry || !Array.isArray(entry.moves) || entry.moves.length === 0) return;
     if (analyzing) cancelAnalysis();
-    mode = entry.mode === 'pvc' ? 'pvc' : 'pvp';
+    if (onlineGame) cleanupOnlineGame();
+    mode = entry.mode === 'pvc' ? 'pvc' : (entry.mode === 'online' ? 'online' : 'pvp');
     playerColor = entry.playerColor === 'b' ? 'b' : 'w';
     if (mode === 'pvc' && entry.rating) computerLevel = LEVELS.find(l => l.rating === entry.rating) || computerLevel;
     clockControl = findTimeControl(entry.timeId) || TIME_CONTROLS[0];
@@ -6534,7 +6924,7 @@ function loadHistoryEntry(id) {
     clockLast = 0;
     updateClockDisplay();
     const restored = restoreStoredAnalysis(entry);
-    analysisFlipped = mode === 'pvc' && playerColor === 'b';
+    analysisFlipped = (mode === 'pvc' || mode === 'online') && playerColor === 'b';
     note = restored ? 'Loaded an analyzed game from history.' : 'Loaded a game from history. Click Analyze game to review it.';
     playView = 'lobby';
     reviewView = 'game';
@@ -6733,6 +7123,7 @@ importBtn.addEventListener('click', openImportDialog);
 // ---- Play page, Review hub, board editor and free analysis board ----
 
 startGameBtn.addEventListener('click', () => {
+    if (mode === 'online') { startOnlineSearch(); return; }
     if (firstMoveInputEl) setFirstMoveInput(firstMoveInputEl.value);
     startNewGame();
 });
@@ -8966,6 +9357,7 @@ function updateEvalBar() {
 
 resignBtn.addEventListener('click', () => {
     if (isGameOver() || thinking || viewState || pendingPromotion) return;
+    if (mode === 'online') { onlineResign(); return; }
     if (computerTimer) {
         clearTimeout(computerTimer);
         computerTimer = null;
@@ -8985,6 +9377,7 @@ resignBtn.addEventListener('click', () => {
 
 drawBtn.addEventListener('click', () => {
     if (isGameOver() || thinking || viewState || pendingPromotion) return;
+    if (mode === 'online') { onlineOfferDraw(); return; }
     if (mode === 'pvp') {
         showDrawOfferDialog();
         return;
@@ -9986,6 +10379,7 @@ updateDgtTogglesUi();
 renderHistory();
 if (!restoreSavedGame()) render();
 setTab(tabFromHash(), { fromHash: true });
+initOnline();
     </script>
 </body>
 </html>
