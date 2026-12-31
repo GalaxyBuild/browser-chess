@@ -65,7 +65,7 @@ When the page is opened as a local file, browsers block web workers that load an
 - `online.js`: online play: account, sign in, player stats, leaderboard, matchmaking, live game sync and online clocks. It uses the Supabase library (loaded from the jsDelivr CDN) and the early online state in `index.html`.
 - `supabase-schema.sql` and `SUPABASE-SETUP.md`: the database tables, server functions, security rules and the setup guide for online play.
 - `supabase-username-unique.sql`: a small SQL fix for a live database. It makes email signup fail (with an error in the game) when the chosen username is already used, instead of giving a free name like `bob_1`. Run it once in the Supabase SQL Editor.
-- `supabase-multi-queue.sql`: a SQL update for a live database that lets a player queue for more than one time control at the same time (new function `join_queue_multi`). Run it once in the Supabase SQL Editor. Before you run it, the Play page still works and queues one time control at a time.
+- `supabase-multi-queue.sql`: the full SQL update for a live database. It lets a player queue for more than one time control at the same time (new function `join_queue_multi`), makes usernames unique on signup, and sets `Replica Identity FULL` on `matchmaking_queue` so Realtime can send queue deletes. Run it once in the Supabase SQL Editor. It is safe to run again.
 - `test.js`: a small Node test for the rules, notation, computer player, draw decision, analysis and PGN import. It loads `chess.js`.
 
 ## Test

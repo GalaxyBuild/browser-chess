@@ -191,6 +191,10 @@ matchmaking status update on the other device without a page refresh.
 2. Open the `supabase_realtime` publication and check that **games**,
    **moves** and **matchmaking_queue** are enabled. If they are missing, turn
    them on there.
+3. Check that `matchmaking_queue` has a replica identity. Without it, queue
+   deletes fail with "does not have a replica identity and publishes deletes".
+   The SQL script sets it with `alter table public.matchmaking_queue replica
+   identity full;`. You can run that line again at any time.
 
 The game will use Supabase Realtime with the player's own sign-in token, so
 Row Level Security still applies: a player receives updates only for their own

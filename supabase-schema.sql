@@ -182,6 +182,10 @@ create table public.matchmaking_queue (
 create index matchmaking_queue_pool_idx
     on public.matchmaking_queue (category, base_seconds, increment_seconds, status, joined_at);
 
+-- Realtime sends delete events for this table (leave queue, clean-up). That
+-- needs a replica identity; FULL sends the old row with the event.
+alter table public.matchmaking_queue replica identity full;
+
 -- ----------------------------------------------------------------------------
 -- 2. Helper functions: updated_at, speed category, Elo
 -- ----------------------------------------------------------------------------

@@ -1,41 +1,68 @@
--- Browser Chess: queue for more than one time control at a time.
+-- Browser Chess: full online database update.
 --
 -- Run this once in the Supabase SQL Editor (Dashboard > SQL Editor > New query).
 -- It is safe to run more than once.
 --
 -- What it does:
---   1. matchmaking_queue gets one row per player and time control (it was one
---      row per player before).
---   2. New function join_queue_multi(controls) joins the queue for a list of
---      time controls and makes a game as soon as any of them finds an opponent.
---   3. join_queue(base, increment) stays for older pages and calls
+--   1. matchmaking_queue keeps one row per player and time control, with a
+--      primary key on (player_id, base_seconds, increment_seconds). The table
+--      gets Replica Identity FULL, so Supabase Realtime can send deletes.
+--      Without this, deleting a queue row fails with:
+--      "cannot delete from table matchmaking_queue because it does not have
+--      a replica identity and publishes deletes".
+--   2. ensure_profile() fails email signup when the username is taken.
+--   3. join_queue_multi(controls) joins the queue for a list of time controls
+--      and makes a game as soon as any of them finds an opponent.
+--   4. join_queue(base, increment) stays for older pages and calls
 --      join_queue_multi with one time control.
---   4. queue_heartbeat() reads the state of all the own queue rows.
+--   5. queue_heartbeat() reads the state of all the own queue rows.
 --
 -- The Play page keeps working before this script runs: it then queues one
 -- time control at a time.
 
--- 1. One queue row per player and time control.
+-- 1. One queue row per player and time control, with a primary key and a
+-- replica identity for Realtime deletes.
+-- Remove duplicate rows first, so the primary key can always be added.
+delete from public.matchmaking_queue a
+ using public.matchmaking_queue b
+ where a.ctid < b.ctid
+   and a.player_id = b.player_id
+   and a.base_seconds = b.base_seconds
+   and a.increment_seconds = b.increment_seconds;
+
 do $$
 begin
+    -- Drop the old primary key (player_id only), if it is still there.
     if exists (
         select 1 from pg_constraint
          where conrelid = 'public.matchmaking_queue'::regclass
            and conname = 'matchmaking_queue_pkey'
+           and array_length(conkey, 1) <> 3
     ) then
         alter table public.matchmaking_queue drop constraint matchmaking_queue_pkey;
     end if;
+    -- Add the primary key on player + time control, if it is missing.
     if not exists (
+        select 1 from pg_constraint
+         where conrelid = 'public.matchmaking_queue'::regclass
+           and conname = 'matchmaking_queue_pkey'
+    ) then
+        alter table public.matchmaking_queue
+            add constraint matchmaking_queue_pkey
+            primary key (player_id, base_seconds, increment_seconds);
+    end if;
+    -- The separate unique constraint is not needed any more.
+    if exists (
         select 1 from pg_constraint
          where conrelid = 'public.matchmaking_queue'::regclass
            and conname = 'matchmaking_queue_player_tc_key'
     ) then
-        alter table public.matchmaking_queue
-            add constraint matchmaking_queue_player_tc_key
-            unique (player_id, base_seconds, increment_seconds);
+        alter table public.matchmaking_queue drop constraint matchmaking_queue_player_tc_key;
     end if;
 end;
 $$;
+
+alter table public.matchmaking_queue replica identity full;
 
 -- 2. Join the queue for one or more time controls (in seconds). p_controls is
 -- a JSON array of { "base": seconds, "inc": seconds } objects. For each time
@@ -256,7 +283,74 @@ begin
 end;
 $$;
 
--- Permits: only signed-in players may call the new function.
+create or replace function public.ensure_profile(p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    v_email text;
+    v_meta jsonb;
+    v_raw text;
+    v_base text;
+    v_candidate text;
+    v_n integer := 0;
+    v_requested boolean := false;
+begin
+    select email, raw_user_meta_data into v_email, v_meta
+      from auth.users where id = p_user_id;
+    if not found then
+        return;
+    end if;
+
+    if not exists (select 1 from public.profiles where id = p_user_id) then
+        v_raw := coalesce(
+            v_meta ->> 'username',
+            v_meta ->> 'preferred_username',
+            v_meta ->> 'name',
+            split_part(coalesce(v_email, ''), '@', 1)
+        );
+        -- Email signup with a valid username chosen by the player.
+        v_requested := coalesce(v_meta ->> 'username', '') ~ '^[A-Za-z0-9_]{3,20}$';
+        v_base := regexp_replace(coalesce(v_raw, ''), '[^A-Za-z0-9_]', '', 'g');
+        if length(v_base) < 3 then
+            v_base := 'player_' || substr(replace(p_user_id::text, '-', ''), 1, 8);
+        end if;
+        v_base := substr(v_base, 1, 20);
+        v_candidate := v_base;
+
+        loop
+            begin
+                insert into public.profiles (id, username) values (p_user_id, v_candidate);
+                exit;
+            exception when unique_violation then
+                if exists (select 1 from public.profiles where id = p_user_id) then
+                    exit;
+                end if;
+                if v_requested then
+                    -- The player asked for this username and it is in use.
+                    raise exception 'username taken' using errcode = 'unique_violation';
+                end if;
+                v_n := v_n + 1;
+                v_candidate := substr(v_base, 1, greatest(3, 20 - length(v_n::text) - 1))
+                             || '_' || v_n;
+            end;
+        end loop;
+    end if;
+
+    insert into public.player_ratings (player_id, category)
+    values
+        (p_user_id, 'bullet'),
+        (p_user_id, 'blitz'),
+        (p_user_id, 'rapid'),
+        (p_user_id, 'classical')
+    on conflict (player_id, category) do nothing;
+end;
+$$;
+
+-- Permits: only signed-in players may call the queue functions.
+revoke all on function public.ensure_profile(uuid) from public, anon, authenticated;
 revoke all on function public.join_queue_multi(jsonb) from public, anon, authenticated;
 grant execute on function public.join_queue_multi(jsonb) to authenticated;
 revoke all on function public.join_queue(integer, integer) from public, anon, authenticated;
