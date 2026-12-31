@@ -2838,13 +2838,157 @@ body.piece-dragging * {
 .online-table th.num,
 .online-table td.num { text-align: right; }
 .online-table tr.me td { color: var(--accent); font-weight: 600; }
+/* Online queue: multi-select time controls, the queue card and the search state */
+#onlinePlayCard {
+    grid-column: 1 / -1;
+}
 .online-play-search {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    background: var(--panel-2);
+    border: 1px solid rgba(143, 188, 90, 0.4);
+    border-radius: 10px;
+    animation: online-search-in 0.2s ease-out;
 }
-.online-play-search p { margin: 0; flex: 1 1 200px; }
+@keyframes online-search-in {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+}
+.online-search-main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.online-spinner {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    border: 3px solid rgba(143, 188, 90, 0.25);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: online-spin 0.8s linear infinite;
+}
+@keyframes online-spin {
+    to { transform: rotate(360deg); }
+}
+.online-search-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+.online-search-text strong {
+    font-size: 0.98rem;
+}
+.online-search-sub {
+    color: var(--muted);
+    font-size: 0.86rem;
+    line-height: 1.45;
+}
+.online-dots i {
+    font-style: normal;
+    animation: online-dot 1.2s infinite;
+}
+.online-dots i:nth-child(2) { animation-delay: 0.2s; }
+.online-dots i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes online-dot {
+    0%, 60%, 100% { opacity: 0.25; }
+    30% { opacity: 1; }
+}
+.online-search-timer {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: 999px;
+}
+.online-search-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.online-search-chips:empty { display: none; }
+.online-search-chip {
+    padding: 5px 11px;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    animation: online-chip-pulse 1.6s ease-in-out infinite;
+}
+.online-search-chip small {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+@keyframes online-chip-pulse {
+    0%, 100% { border-color: rgba(143, 188, 90, 0.45); }
+    50% { border-color: var(--accent); background: var(--accent-soft); }
+}
+.online-cancel-btn {
+    align-self: flex-start;
+}
+.online-cancel-btn:hover:not(:disabled) {
+    border-color: var(--danger);
+    color: var(--danger);
+    background: var(--panel-2);
+}
+.tc-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.8rem;
+    line-height: 1.45;
+}
+/* Chips picked for the online queue show a check mark. While the search runs
+   they are locked and pulse, so they look different from a plain pick. */
+.tc-groups.tc-multi .tc-chip.active {
+    box-shadow: inset 0 0 0 1px var(--accent);
+}
+.tc-groups.tc-multi .tc-chip.active::after {
+    content: '✓';
+    margin-left: 6px;
+    font-size: 0.78rem;
+    color: var(--accent);
+}
+.tc-groups.tc-locked .tc-chip {
+    cursor: default;
+}
+.tc-groups.tc-multi .tc-group[data-category="Custom"] { display: none; }
+.tc-chip.queued {
+    animation: tc-chip-wait 1.6s ease-in-out infinite;
+}
+@keyframes tc-chip-wait {
+    0%, 100% { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 0 rgba(143, 188, 90, 0.35); }
+    50% { box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 4px rgba(143, 188, 90, 0); }
+}
+.start-btn.is-searching {
+    background: #7fa650;
+    border-color: #7fa650;
+    cursor: progress;
+}
+.start-btn.is-searching::before {
+    content: '';
+    display: inline-block;
+    width: 15px;
+    height: 15px;
+    margin-right: 9px;
+    vertical-align: -2px;
+    border: 2px solid rgba(19, 26, 9, 0.3);
+    border-top-color: var(--accent-ink);
+    border-radius: 50%;
+    animation: online-spin 0.8s linear infinite;
+}
 @media (max-width: 700px) {
     .online-auth,
     .online-grid { grid-template-columns: 1fr; }
@@ -3080,21 +3224,30 @@ body.piece-dragging * {
                             <select id="ratingSelect"></select>
                         </div>
                     </div>
-                    <div class="panel-card setup-card" id="onlinePlayCard" hidden>
+                    <div class="panel-card setup-card online-card" id="onlinePlayCard" hidden>
                         <h2>Online game</h2>
                         <p id="onlinePlayStatus" class="empty-text"></p>
                         <div id="onlinePlaySignedOut" hidden>
                             <button id="onlinePlaySignInBtn" class="tool-btn primary-btn" type="button">Sign in</button>
                         </div>
                         <div id="onlinePlaySearch" class="online-play-search" hidden>
-                            <p id="onlineSearchNote" class="empty-text"></p>
-                            <button id="onlineCancelSearchBtn" class="tool-btn" type="button">Cancel search</button>
+                            <div class="online-search-main">
+                                <span class="online-spinner" aria-hidden="true"></span>
+                                <div class="online-search-text">
+                                    <strong>Searching for an opponent<span class="online-dots" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></strong>
+                                    <span id="onlineSearchNote" class="online-search-sub"></span>
+                                </div>
+                                <span id="onlineSearchTimer" class="online-search-timer" title="Time in the queue">0:00</span>
+                            </div>
+                            <div id="onlineSearchChips" class="online-search-chips"></div>
+                            <button id="onlineCancelSearchBtn" class="tool-btn online-cancel-btn" type="button">Cancel search</button>
                         </div>
                     </div>
                     <div class="panel-card setup-card setup-time">
                         <h2>Time control</h2>
                         <select id="timeSelect" aria-label="Time control"></select>
                         <div id="timeChips" class="tc-groups"></div>
+                        <p id="timeChipsHint" class="tc-hint" hidden>Play online: pick one or more time controls. You can search for all of them at the same time.</p>
                         <div id="customTime" class="custom-time" hidden>
                             <label class="custom-field">Minutes
                                 <input id="customMin" type="number" min="0" max="180" step="1" value="5" inputmode="numeric" />
@@ -4017,9 +4170,11 @@ let onlineClaimAt = 0;           // time of the last claim_timeout call
 let onlineSyncing = false;
 let onlineSyncAgain = false;
 let onlineEntering = false;
-let onlineQueue = null;          // { base, inc, category, name } while searching for an opponent
+let onlineQueue = null;          // { controls: [{ base, inc, category, name }], startedAt, note } while searching
 let onlineQueueChannel = null;
 let onlineHeartbeatTimer = null;
+let onlineSearchTicker = null;   // updates the queue timer text
+let onlineControls = [];         // time control ids picked for the online queue
 const onlinePanelEl = document.getElementById('onlinePanel');
 const onlineUnavailableEl = document.getElementById('onlineUnavailable');
 const onlineAuthEl = document.getElementById('onlineAuth');
@@ -4063,6 +4218,8 @@ const onlinePlaySignedOut = document.getElementById('onlinePlaySignedOut');
 const onlinePlaySignInBtn = document.getElementById('onlinePlaySignInBtn');
 const onlinePlaySearch = document.getElementById('onlinePlaySearch');
 const onlineSearchNote = document.getElementById('onlineSearchNote');
+const onlineSearchTimer = document.getElementById('onlineSearchTimer');
+const onlineSearchChips = document.getElementById('onlineSearchChips');
 const onlineCancelSearchBtn = document.getElementById('onlineCancelSearchBtn');
 const onlineGameCard = document.getElementById('onlineGameCard');
 const onlineGameInfoEl = document.getElementById('onlineGameInfo');
@@ -4090,6 +4247,7 @@ const playLobbyEl = document.getElementById('playLobby');
 const playGameBarEl = document.getElementById('playGameBar');
 const startGameBtn = document.getElementById('startGameBtn');
 const timeChipsEl = document.getElementById('timeChips');
+const timeChipsHintEl = document.getElementById('timeChipsHint');
 const computerOptionsEl = document.getElementById('computerOptions');
 const reviewHubEl = document.getElementById('reviewHub');
 const reviewBarEl = document.getElementById('reviewBar');
@@ -6238,24 +6396,58 @@ function updateControls() {
         }
     }
     // Online games use the preset time controls (30 seconds to 3 hours).
-    if (online && (clockControl.custom || clockControl.base < 30 || clockControl.base > 10800 || clockControl.inc > 180)) {
+    if (online && !onlineValidControl(clockControl)) {
         clockControl = findTimeControl('5+0') || TIME_CONTROLS[1];
         if (timeSelect) timeSelect.value = clockControl.id;
+    }
+    if (online) {
+        // Keep the valid picks for the online queue. Start from the current time control when empty.
+        onlineControls = onlineSelectedControls().map(tc => tc.id);
+        if (!onlineControls.includes(clockControl.id) && onlineValidControl(clockControl)) onlineControls.push(clockControl.id);
+        if (onlineControls.length === 0) {
+            clockControl = findTimeControl('5+0') || TIME_CONTROLS[1];
+            onlineControls = [clockControl.id];
+            if (timeSelect) timeSelect.value = clockControl.id;
+        }
     }
     syncTimeChips();
     refreshOnlineLobbyUi();
 }
 
-// Highlight the time control chip that matches clockControl.
+// True for a preset time control that works for online play.
+function onlineValidControl(tc) {
+    return !!tc && !tc.custom && tc.base >= 30 && tc.base <= 10800 && tc.inc >= 0 && tc.inc <= 180;
+}
+
+// The preset time controls picked for the online queue, in list order.
+function onlineSelectedControls() {
+    const ids = onlineControls || [];
+    const out = [];
+    for (const tc of TIME_CONTROLS) {
+        if (onlineValidControl(tc) && ids.includes(tc.id)) out.push(tc);
+    }
+    return out;
+}
+
+// Highlight the time control chips. For online play every picked chip is active.
 function syncTimeChips() {
     if (!timeChipsEl) return;
+    const online = mode === 'online';
+    const queued = online && !!onlineQueue;
     const activeId = clockControl.id.indexOf('custom:') === 0 ? 'custom' : clockControl.id;
     for (const btn of timeChipsEl.querySelectorAll('.tc-chip')) {
-        const on = btn.dataset.tc === activeId;
+        const on = online
+            ? btn.dataset.tc !== 'custom' && onlineControls.includes(btn.dataset.tc)
+            : btn.dataset.tc === activeId;
         btn.classList.toggle('active', on);
+        btn.classList.toggle('queued', queued && on);
         btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (online && queued) btn.setAttribute('aria-disabled', 'true');
+        else btn.removeAttribute('aria-disabled');
     }
-    const online = mode === 'online';
+    timeChipsEl.classList.toggle('tc-multi', online);
+    timeChipsEl.classList.toggle('tc-locked', queued);
+    if (timeChipsHintEl) timeChipsHintEl.hidden = !online;
     if (customTimeEl) customTimeEl.hidden = !clockControl.custom || online;
     if (firstMoveRowEl) firstMoveRowEl.hidden = !(clockControl.base > 0) || online;
 }
@@ -6386,6 +6578,22 @@ for (const el of [customMinEl, customSecEl, customIncEl]) {
         btn.dataset.tc = tc.id;
         btn.textContent = tc.name;
         btn.addEventListener('click', () => {
+            if (mode === 'online') {
+                if (onlineQueue) return; // the queue is locked while the search runs
+                if (onlineControls.includes(tc.id)) {
+                    if (onlineControls.length > 1) {
+                        onlineControls = onlineControls.filter(id => id !== tc.id);
+                        if (clockControl.id === tc.id) clockControl = findTimeControl(onlineControls[onlineControls.length - 1]) || tc;
+                    }
+                } else {
+                    onlineControls = onlineControls.concat(tc.id);
+                    clockControl = tc;
+                }
+                if (timeSelect) timeSelect.value = clockControl.id;
+                syncTimeChips();
+                refreshOnlineLobbyUi();
+                return;
+            }
             clockControl = tc;
             timeSelect.value = tc.id;
             syncTimeChips();
@@ -6407,6 +6615,7 @@ for (const el of [customMinEl, customSecEl, customIncEl]) {
     customBtn.dataset.tc = 'custom';
     customBtn.textContent = 'Custom';
     customBtn.addEventListener('click', () => {
+        if (mode === 'online') return;
         clockControl = makeCustomTime();
         timeSelect.value = '';
         syncTimeChips();
@@ -6454,7 +6663,9 @@ resetBtn.addEventListener('click', goToPlayLobby);
 timeSelect.addEventListener('change', () => {
     clockControl = findTimeControl(timeSelect.value) || TIME_CONTROLS[0];
     if (clockControl.custom) setCustomInputs(clockControl.base, clockControl.inc);
+    if (mode === 'online' && !onlineQueue && onlineValidControl(clockControl)) onlineControls = [clockControl.id];
     syncTimeChips();
+    if (mode === 'online') refreshOnlineLobbyUi();
 });
 
 // Fill the rating list from LEVELS.

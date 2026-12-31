@@ -401,33 +401,99 @@ async function refreshStatsTab() {
 
 // ---- Play page: the online card ----
 
+// The time controls picked on the Play page for the online queue.
+function onlinePickedControls() {
+    const list = typeof onlineSelectedControls === 'function' ? onlineSelectedControls() : [];
+    const out = list.map(tc => ({
+        base: tc.base,
+        inc: tc.inc,
+        category: onlineTimeCategory(tc.base, tc.inc),
+        name: tc.name
+    }));
+    if (out.length === 0 && clockControl.base >= 30 && clockControl.base <= 10800 && clockControl.inc >= 0 && clockControl.inc <= 180) {
+        out.push({
+            base: clockControl.base,
+            inc: clockControl.inc,
+            category: onlineTimeCategory(clockControl.base, clockControl.inc),
+            name: clockControl.name
+        });
+    }
+    return out;
+}
+
+function onlineControlText(c) {
+    return catName(c.category) + ' ' + c.name;
+}
+
+function onlineQueueClockText(ms) {
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = total % 60;
+    return m + ':' + String(s).padStart(2, '0');
+}
+
+function updateOnlineSearchTimer() {
+    if (!onlineSearchTimer) return;
+    const ms = onlineQueue ? Date.now() - onlineQueue.startedAt : 0;
+    onlineSearchTimer.textContent = onlineQueueClockText(ms);
+}
+
+// One pill per time control in the search.
+function renderOnlineSearchChips() {
+    if (!onlineSearchChips) return;
+    onlineSearchChips.innerHTML = '';
+    if (!onlineQueue) return;
+    for (const c of onlineQueue.controls) {
+        const chip = document.createElement('span');
+        chip.className = 'online-search-chip';
+        chip.textContent = c.name;
+        const small = document.createElement('small');
+        small.textContent = catName(c.category);
+        chip.appendChild(small);
+        onlineSearchChips.appendChild(chip);
+    }
+}
+
 function refreshOnlineLobbyUi() {
     if (!onlinePlayCard || !startGameBtn) return;
     const online = mode === 'online';
     onlinePlayCard.hidden = !online;
     if (!online) {
+        startGameBtn.classList.remove('is-searching');
         startGameBtn.textContent = 'Start game';
         startGameBtn.disabled = false;
         return;
     }
     const signedIn = !!onlineUser;
+    const queued = !!onlineQueue;
+    const picked = onlinePickedControls();
     onlinePlaySignedOut.hidden = signedIn;
-    onlinePlaySearch.hidden = !onlineQueue;
-    onlinePlayStatus.hidden = !!onlineQueue;
+    onlinePlaySearch.hidden = !queued;
+    onlinePlayStatus.hidden = queued || !signedIn;
     if (!signedIn) {
         onlinePlayStatus.textContent = 'Sign in or create an account to play online with another player.';
-    } else {
-        const cat = onlineTimeCategory(clockControl.base, clockControl.inc);
+    } else if (!queued && picked.length > 1) {
+        const name = onlineProfile ? onlineProfile.username : 'you';
+        onlinePlayStatus.textContent = name + ' · Search in ' + picked.map(onlineControlText).join(', ') +
+            '. You get a game when an opponent picks any of them.';
+    } else if (!queued) {
+        const tc = picked[0] || clockControl;
+        const cat = onlineTimeCategory(tc.base, tc.inc);
         const r = onlineRatingFor(cat);
         const name = onlineProfile ? onlineProfile.username : 'you';
-        onlinePlayStatus.textContent = name + (r ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + clockControl.name +
+        onlinePlayStatus.textContent = name + (r ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + tc.name +
             '. Both clocks start at once and run for the whole game.';
     }
-    if (onlineQueue) {
-        onlineSearchNote.textContent = 'Searching for an opponent (' + onlineQueue.name + ' ' + catName(onlineQueue.category) + '). Keep this page open.';
+    if (queued) {
+        let note = 'Waiting in ' + onlineQueue.controls.map(onlineControlText).join(', ') + '. Keep this page open.';
+        if (onlineQueue.note) note += ' ' + onlineQueue.note;
+        if (onlineSearchNote) onlineSearchNote.textContent = note;
+        renderOnlineSearchChips();
+        updateOnlineSearchTimer();
     }
-    startGameBtn.textContent = onlineQueue ? 'Searching...' : 'Find opponent';
-    startGameBtn.disabled = !signedIn || !!onlineQueue;
+    startGameBtn.classList.toggle('is-searching', queued);
+    startGameBtn.textContent = queued ? 'Searching for an opponent' : 'Find opponent';
+    startGameBtn.disabled = !signedIn || queued;
 }
 
 // ---- Online game info card ----
@@ -468,9 +534,19 @@ function updateOnlineGameCard() {
 function stopOnlineSearchLocal() {
     onlineQueue = null;
     if (onlineHeartbeatTimer) { clearInterval(onlineHeartbeatTimer); onlineHeartbeatTimer = null; }
+    if (onlineSearchTicker) { clearInterval(onlineSearchTicker); onlineSearchTicker = null; }
+    if (onlineSearchTimer) onlineSearchTimer.textContent = '0:00';
+    if (onlineSearchChips) onlineSearchChips.innerHTML = '';
     if (onlineQueueChannel && sb) { try { sb.removeChannel(onlineQueueChannel); } catch (err) {} }
     onlineQueueChannel = null;
     refreshOnlineLobbyUi();
+    if (typeof syncTimeChips === 'function') syncTimeChips();
+}
+
+// Remove every queue row of this player on the server after a game starts.
+function onlineLeaveQueueOnServer() {
+    if (!sb) return;
+    try { sb.rpc('leave_queue').then(() => {}, () => {}); } catch (err) {}
 }
 
 async function cancelOnlineSearch(silent) {
@@ -488,10 +564,48 @@ function subscribeOnlineQueue() {
             if (onlineQueue && row.status === 'matched' && row.game_id) {
                 const gid = row.game_id;
                 stopOnlineSearchLocal();
+                onlineLeaveQueueOnServer();
                 enterOnlineGame(gid);
             }
         })
         .subscribe();
+}
+
+// True when the server does not have a function yet (it was not applied in Supabase).
+function onlineMissingFunction(error) {
+    const code = error && error.code ? String(error.code) : '';
+    const msg = error && (error.message || error.msg) ? String(error.message || error.msg).toLowerCase() : '';
+    return code === 'PGRST202' || msg.includes('could not find the function') || msg.includes('schema cache');
+}
+
+// Join the queue for one or more time controls. Uses join_queue_multi when the
+// server has it, and falls back to join_queue (one time control) when it does not.
+async function onlineJoinQueueRpc(controls) {
+    if (controls.length > 1) {
+        let res;
+        try {
+            res = await sb.rpc('join_queue_multi', {
+                p_controls: controls.map(c => ({ base: c.base, inc: c.inc }))
+            });
+        } catch (err) {
+            res = { error: err };
+        }
+        if (!res.error || !onlineMissingFunction(res.error)) return { res: res, fellBack: false };
+        // Old server: queue the first time control with join_queue.
+        try {
+            res = await sb.rpc('join_queue', { p_base_seconds: controls[0].base, p_increment_seconds: controls[0].inc });
+        } catch (err) {
+            res = { error: err };
+        }
+        return { res: res, fellBack: true };
+    }
+    let res;
+    try {
+        res = await sb.rpc('join_queue', { p_base_seconds: controls[0].base, p_increment_seconds: controls[0].inc });
+    } catch (err) {
+        res = { error: err };
+    }
+    return { res: res, fellBack: false };
 }
 
 async function startOnlineSearch() {
@@ -501,31 +615,43 @@ async function startOnlineSearch() {
         return;
     }
     if (onlineQueue) return;
-    const base = clockControl.base;
-    const inc = clockControl.inc;
-    if (!(base >= 30 && base <= 10800) || !(inc >= 0 && inc <= 180)) {
+    const controls = onlinePickedControls();
+    if (controls.length === 0) {
         onlinePlayStatus.hidden = false;
         onlinePlayStatus.textContent = 'Pick a time control with a clock for online play (30 seconds to 3 hours).';
         return;
     }
-    onlineQueue = { base: base, inc: inc, category: onlineTimeCategory(base, inc), name: clockControl.name };
+    onlineQueue = { controls: controls, startedAt: Date.now(), note: '' };
     refreshOnlineLobbyUi();
-    let res;
-    try {
-        res = await sb.rpc('join_queue', { p_base_seconds: base, p_increment_seconds: inc });
-    } catch (err) {
-        res = { error: err };
+    if (typeof syncTimeChips === 'function') syncTimeChips();
+    updateOnlineSearchTimer();
+    onlineSearchTicker = setInterval(updateOnlineSearchTimer, 500);
+    const out = await onlineJoinQueueRpc(controls);
+    const res = out.res;
+    const data = res && res.data ? res.data : {};
+    if (!onlineQueue) {
+        // The search was cancelled while the server answered.
+        if (data.matched && data.game_id) await enterOnlineGame(data.game_id);
+        else onlineLeaveQueueOnServer();
+        return;
     }
-    if (!onlineQueue) return; // the search was cancelled meanwhile
-    if (res.error) {
+    if (out.fellBack) {
+        // The server can queue one time control at a time. Keep the first one only.
+        const first = onlineQueue.controls[0];
+        onlineQueue.controls = [first];
+        onlineQueue.note = 'The server can queue one time control at a time now, so only ' + onlineControlText(first) + ' is in the queue.';
+        refreshOnlineLobbyUi();
+        if (typeof syncTimeChips === 'function') syncTimeChips();
+    }
+    if (res && res.error) {
         stopOnlineSearchLocal();
         onlinePlayStatus.hidden = false;
         onlinePlayStatus.textContent = 'Could not start the search: ' + onlineErrorText(res.error);
         return;
     }
-    const data = res.data || {};
     if (data.matched && data.game_id) {
         stopOnlineSearchLocal();
+        onlineLeaveQueueOnServer();
         await enterOnlineGame(data.game_id);
         return;
     }
@@ -535,6 +661,7 @@ async function startOnlineSearch() {
 
 async function onlineQueueHeartbeat() {
     if (!sb || !onlineQueue) return;
+    const controls = onlineQueue.controls;
     let res;
     try {
         res = await sb.rpc('queue_heartbeat');
@@ -545,18 +672,19 @@ async function onlineQueueHeartbeat() {
     const d = res.data || {};
     if (d.status === 'matched' && d.game_id) {
         stopOnlineSearchLocal();
+        onlineLeaveQueueOnServer();
         await enterOnlineGame(d.game_id);
         return;
     }
     if (d.status === 'none') {
-        // The queue row is gone (for example the server cleaned it up). Join again.
-        try {
-            const again = await sb.rpc('join_queue', { p_base_seconds: onlineQueue.base, p_increment_seconds: onlineQueue.inc });
-            if (onlineQueue && again && again.data && again.data.matched && again.data.game_id) {
-                stopOnlineSearchLocal();
-                await enterOnlineGame(again.data.game_id);
-            }
-        } catch (err) {}
+        // The queue rows are gone (for example the server cleaned them up). Join again.
+        const out = await onlineJoinQueueRpc(controls);
+        const again = out.res;
+        if (onlineQueue && again && again.data && again.data.matched && again.data.game_id) {
+            stopOnlineSearchLocal();
+            onlineLeaveQueueOnServer();
+            await enterOnlineGame(again.data.game_id);
+        }
     }
 }
 

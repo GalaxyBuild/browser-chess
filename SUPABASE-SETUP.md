@@ -227,9 +227,10 @@ their rating, game result or opponent directly.
 
 | Call | What it does |
 | --- | --- |
-| `join_queue(base_seconds, increment_seconds)` | Joins the queue for a time control. Returns `{ matched: false, category }` while waiting, or `{ matched: true, game_id, category, color }` when an opponent is found. Makes a game at once for both players. |
-| `queue_heartbeat()` | Keeps the queue row fresh (call about every 20 s) and returns `{ status, game_id }`. |
-| `leave_queue()` | Leaves the queue and removes the row. |
+| `join_queue_multi(controls)` | Joins the queue for one or more time controls. `controls` is a JSON array like `[{"base": 180, "inc": 2}, {"base": 600, "inc": 0}]`. Returns `{ matched: false, waiting }` while waiting, or `{ matched: true, game_id, category, color }` when an opponent is found in any of the time controls. Makes a game at once for both players. |
+| `join_queue(base_seconds, increment_seconds)` | Joins the queue for one time control. Calls `join_queue_multi` with one time control. Returns `{ matched: false, category }` while waiting, or `{ matched: true, game_id, category, color }` when an opponent is found. |
+| `queue_heartbeat()` | Keeps the queue rows fresh (call about every 20 s) and returns `{ status, game_id }`. `status` is `matched` when any of the own time controls found a game. |
+| `leave_queue()` | Leaves the queue and removes all the own rows. |
 | `submit_move(game_id, uci, san, fen_after)` | Plays a move. Only the side to move may call it. The server sets the ply and color, runs the mover's clock, adds the increment and changes the turn. If the mover's time is already gone, the game ends as a timeout loss and the move is not recorded. |
 | `resign_game(game_id)` | Resigns. The opponent wins. |
 | `claim_timeout(game_id)` | Claims a win because the side to move has no time left. The server checks the clocks. |
@@ -303,8 +304,8 @@ always rated in the same category everywhere.
 - **games** and **moves**: readable only by the two players of the game.
   Nobody can insert, update or delete them from the browser; only the server
   functions do that.
-- **matchmaking_queue**: a player can see and delete only the own row. Joining
-  and pairing go through `join_queue`.
+- **matchmaking_queue**: a player can see and delete only the own rows (one
+  per time control). Joining and pairing go through `join_queue_multi`.
 - The internal functions (`finish_game`, `ensure_profile`, `handle_new_user`,
   `elo_new_rating`, `time_category`, `set_updated_at`) cannot be called by
   players. The game functions are granted to signed-in users only.
