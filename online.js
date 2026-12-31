@@ -40,7 +40,9 @@ function onlineErrorText(error) {
     if (low.includes('invalid otp') || low.includes('otp_expired') || low.includes('token has expired') || low.includes('expired')) return 'The code is wrong or expired. Check the email or send a new code.';
     if (low.includes('password should be') || low.includes('password is too short') || low.includes('password should contain')) return 'The password is too short. Use at least 6 characters.';
     if (low.includes('unable to validate email') || low.includes('invalid email')) return 'Enter a valid email address.';
+    if (low.includes('username taken') || low.includes('username is taken')) return 'That username is taken. Pick another one.';
     if (low.includes('duplicate') || low.includes('unique') || (error && error.code === '23505')) return 'That username is taken. Pick another one.';
+    if (low.includes('database error saving new user')) return 'Could not create the account. The username may be taken. Pick another username and try again.';
     if (low.includes('not signed in')) return 'Sign in first.';
     if (low.includes('failed to fetch') || low.includes('networkerror') || low.includes('load failed')) return 'Cannot reach the server. Check your internet connection and try again.';
     return raw;
@@ -48,6 +50,20 @@ function onlineErrorText(error) {
 
 function onlineRatingFor(category) {
     return onlineRatings.find(r => r.category === category) || null;
+}
+
+// True when another account already has this username (any upper or lower case).
+async function onlineUsernameTaken(username, exceptId) {
+    if (!sb) return false;
+    const name = String(username || '');
+    const pattern = name.replace(/[\\%_]/g, '\\$&');
+    try {
+        const res = await sb.from('profiles').select('id, username').ilike('username', pattern).limit(5);
+        if (res.error || !Array.isArray(res.data)) return false;
+        return res.data.some(p => String(p.username).toLowerCase() === name.toLowerCase() && p.id !== exceptId);
+    } catch (err) {
+        return false;
+    }
 }
 
 // ---- Account and leaderboard ----
@@ -1163,6 +1179,12 @@ async function onOnlineSignUpSubmit(e) {
         setOnlineAuthMessage('Password must have at least 6 characters.', 'error');
         return;
     }
+    setOnlineAuthMessage('Checking the username...', '');
+    if (await onlineUsernameTaken(username)) {
+        setOnlineAuthMessage('That username is taken. Pick another one.', 'error');
+        onlineSignUpUsername.focus();
+        return;
+    }
     setOnlineAuthMessage('Sending the code...', '');
     try {
         const { data, error } = await sb.auth.signUp({
@@ -1254,6 +1276,12 @@ async function onOnlineRename() {
         return;
     }
     try {
+        setOnlineAccountMessage('Checking the username...', '');
+        if (await onlineUsernameTaken(name, onlineUser.id)) {
+            setOnlineAccountMessage('That username is taken. Pick another one.', 'error');
+            onlineNewUsername.focus();
+            return;
+        }
         const { error } = await sb.from('profiles').update({ username: name }).eq('id', onlineUser.id);
         if (error) {
             setOnlineAccountMessage(onlineErrorText(error), 'error');

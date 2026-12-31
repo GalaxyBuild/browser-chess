@@ -264,8 +264,12 @@ $$;
 
 -- Make sure an account has a profile and four rating rows (1200 each).
 -- The username comes from the signup data (options.data.username for email
--- signup, or the Google name / email name). A free name is made if it is
--- taken or not usable: "name_1", "name_2", ...
+-- signup, or the Google name / email name).
+-- Email signup: the account is NOT made when the requested username is
+-- already used (any upper or lower case), so the player picks another one.
+-- Google sign-in and usernames that are not usable get a free name instead:
+-- "name_1", "name_2", ... The unique index profiles_username_lower_key stops
+-- two accounts from ever having the same username.
 create or replace function public.ensure_profile(p_user_id uuid)
 returns void
 language plpgsql
@@ -279,6 +283,7 @@ declare
     v_base text;
     v_candidate text;
     v_n integer := 0;
+    v_requested boolean := false;
 begin
     select email, raw_user_meta_data into v_email, v_meta
       from auth.users where id = p_user_id;
@@ -293,6 +298,8 @@ begin
             v_meta ->> 'name',
             split_part(coalesce(v_email, ''), '@', 1)
         );
+        -- Email signup with a valid username chosen by the player.
+        v_requested := coalesce(v_meta ->> 'username', '') ~ '^[A-Za-z0-9_]{3,20}$';
         v_base := regexp_replace(coalesce(v_raw, ''), '[^A-Za-z0-9_]', '', 'g');
         if length(v_base) < 3 then
             v_base := 'player_' || substr(replace(p_user_id::text, '-', ''), 1, 8);
@@ -307,6 +314,10 @@ begin
             exception when unique_violation then
                 if exists (select 1 from public.profiles where id = p_user_id) then
                     exit;
+                end if;
+                if v_requested then
+                    -- The player asked for this username and it is in use.
+                    raise exception 'username taken' using errcode = 'unique_violation';
                 end if;
                 v_n := v_n + 1;
                 v_candidate := substr(v_base, 1, greatest(3, 20 - length(v_n::text) - 1))
