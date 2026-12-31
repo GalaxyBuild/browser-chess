@@ -56,7 +56,7 @@ async function loadOnlineAccount() {
     if (!sb || !onlineUser) { onlineProfile = null; onlineRatings = []; return; }
     try {
         const [profRes, rateRes] = await Promise.all([
-            sb.from('profiles').select('id, username').eq('id', onlineUser.id).maybeSingle(),
+            sb.from('profiles').select('id, username, created_at').eq('id', onlineUser.id).maybeSingle(),
             sb.from('player_ratings').select('category, rating, games, wins, losses, draws').eq('player_id', onlineUser.id)
         ]);
         onlineProfile = profRes && profRes.data ? profRes.data : null;
@@ -109,7 +109,6 @@ function renderOnlineRatings() {
 
 // Called when the Online tab opens.
 function refreshOnlineTab() {
-    loadOnlineLeaderboard();
     if (sb && onlineUser) {
         loadOnlineAccount().then(() => {
             renderOnlineAccount();
@@ -186,6 +185,202 @@ function renderOnlineLeaderboard(rows) {
     table.appendChild(body);
     wrap.appendChild(table);
     onlineLeaderboardEl.appendChild(wrap);
+}
+
+// ---- Stats tab ----
+
+const STATS_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function statsDateText(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '—';
+    return d.getDate() + ' ' + STATS_MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+}
+
+function statsWinPercent(games, wins) {
+    return games > 0 ? (100 * wins / games).toFixed(1) + '%' : '—';
+}
+
+function statsRecordText(rec) {
+    return rec.wins + 'W ' + rec.losses + 'L ' + rec.draws + 'D · ' + statsWinPercent(rec.games, rec.wins) + ' win rate';
+}
+
+// Summary of the signed-in player: ratings and finished online games.
+function computeOnlineStats() {
+    const uid = onlineUser ? onlineUser.id : null;
+    const games = onlineStatsGames.slice().sort((a, b) => String(a.finished_at || '').localeCompare(String(b.finished_at || '')));
+    const all = { games: 0, wins: 0, losses: 0, draws: 0 };
+    const asWhite = { games: 0, wins: 0, losses: 0, draws: 0 };
+    const asBlack = { games: 0, wins: 0, losses: 0, draws: 0 };
+    const byCat = { bullet: 0, blitz: 0, rapid: 0, classical: 0 };
+    let streak = 0;
+    let bestStreak = 0;
+    for (const g of games) {
+        const mine = g.white_id === uid ? 'white' : 'black';
+        const side = mine === 'white' ? asWhite : asBlack;
+        let outcome;
+        if (g.result === 'draw') outcome = 'draw';
+        else outcome = g.result === mine ? 'win' : 'loss';
+        side.games++;
+        all.games++;
+        if (byCat[g.category] != null) byCat[g.category]++;
+        if (outcome === 'win') {
+            side.wins++;
+            all.wins++;
+            streak++;
+            if (streak > bestStreak) bestStreak = streak;
+        } else if (outcome === 'loss') {
+            side.losses++;
+            all.losses++;
+            streak = 0;
+        } else {
+            side.draws++;
+            all.draws++;
+            streak = 0;
+        }
+    }
+    const rated = { games: 0, wins: 0, losses: 0, draws: 0 };
+    let bestRating = null;
+    let favCat = null;
+    let favCount = 0;
+    for (const c of ONLINE_CATEGORIES) {
+        const r = onlineRatingFor(c.id);
+        if (r) {
+            rated.games += r.games;
+            rated.wins += r.wins;
+            rated.losses += r.losses;
+            rated.draws += r.draws;
+            if (bestRating === null || r.rating > bestRating) bestRating = r.rating;
+        }
+        if (byCat[c.id] > favCount) { favCount = byCat[c.id]; favCat = c.id; }
+    }
+    return { all, asWhite, asBlack, rated, bestRating, favCat, favCount, streak, bestStreak };
+}
+
+function statsTile(name, value, sub) {
+    const box = document.createElement('div');
+    box.className = 'stats-tile';
+    const n = document.createElement('div');
+    n.className = 'stats-tile-name';
+    n.textContent = name;
+    const v = document.createElement('div');
+    v.className = 'stats-tile-value';
+    v.textContent = value;
+    box.appendChild(n);
+    box.appendChild(v);
+    if (sub) {
+        const s = document.createElement('div');
+        s.className = 'stats-tile-sub';
+        s.textContent = sub;
+        box.appendChild(s);
+    }
+    return box;
+}
+
+function renderOnlineStats() {
+    if (!statsTilesEl || !statsCategoriesEl || !onlineUser) return;
+    const s = computeOnlineStats();
+    if (statsUsernameEl) statsUsernameEl.textContent = onlineProfile ? onlineProfile.username : '(no profile yet)';
+    statsTilesEl.innerHTML = '';
+    const gameWord = n => n === 1 ? ' game' : ' games';
+    statsTilesEl.appendChild(statsTile('Online games', String(s.all.games), s.rated.games + ' rated · ' + s.all.wins + 'W ' + s.all.losses + 'L ' + s.all.draws + 'D'));
+    statsTilesEl.appendChild(statsTile('Win rate', statsWinPercent(s.all.games, s.all.wins), 'All finished online games'));
+    statsTilesEl.appendChild(statsTile('Rated win rate', statsWinPercent(s.rated.games, s.rated.wins), s.rated.wins + 'W ' + s.rated.losses + 'L ' + s.rated.draws + 'D in rated games'));
+    statsTilesEl.appendChild(statsTile('Best rating', s.bestRating != null ? String(s.bestRating) : '—', 'Across the four time controls'));
+    statsTilesEl.appendChild(statsTile('As White', s.asWhite.games + gameWord(s.asWhite.games), statsRecordText(s.asWhite)));
+    statsTilesEl.appendChild(statsTile('As Black', s.asBlack.games + gameWord(s.asBlack.games), statsRecordText(s.asBlack)));
+    statsTilesEl.appendChild(statsTile('Longest win streak', String(s.bestStreak), 'Current streak: ' + s.streak));
+    statsTilesEl.appendChild(statsTile('Favourite time control', s.favCat ? catName(s.favCat) : '—', s.favCat ? s.favCount + gameWord(s.favCount) : 'No online games yet'));
+    statsTilesEl.appendChild(statsTile('Member since', statsDateText(onlineProfile && onlineProfile.created_at), 'Joined Browser Chess'));
+
+    statsCategoriesEl.innerHTML = '';
+    const wrap = document.createElement('div');
+    wrap.className = 'online-table-wrap';
+    const table = document.createElement('table');
+    table.className = 'online-table';
+    const head = document.createElement('thead');
+    const hr = document.createElement('tr');
+    const cols = [['Time control', false], ['Rating', true], ['Games', true], ['W', true], ['L', true], ['D', true], ['Win %', true]];
+    for (const col of cols) {
+        const th = document.createElement('th');
+        th.textContent = col[0];
+        if (col[1]) th.className = 'num';
+        hr.appendChild(th);
+    }
+    head.appendChild(hr);
+    table.appendChild(head);
+    const body = document.createElement('tbody');
+    for (const c of ONLINE_CATEGORIES) {
+        const r = onlineRatingFor(c.id);
+        const g = r ? r.games : 0;
+        const tr = document.createElement('tr');
+        const cells = [
+            c.name,
+            r ? String(r.rating) : '—',
+            String(g),
+            r ? String(r.wins) : '0',
+            r ? String(r.losses) : '0',
+            r ? String(r.draws) : '0',
+            g > 0 ? statsWinPercent(g, r.wins) : '—'
+        ];
+        cells.forEach((text, i) => {
+            const td = document.createElement('td');
+            td.textContent = text;
+            if (i !== 0) td.className = 'num';
+            tr.appendChild(td);
+        });
+        body.appendChild(tr);
+    }
+    table.appendChild(body);
+    wrap.appendChild(table);
+    statsCategoriesEl.appendChild(wrap);
+}
+
+function showStatsView(kind) {
+    if (statsUnavailableEl) statsUnavailableEl.hidden = kind !== 'unavailable';
+    if (statsSignedOutEl) statsSignedOutEl.hidden = kind !== 'signedout';
+    if (statsSignedInEl) statsSignedInEl.hidden = kind !== 'signedin';
+}
+
+// Called when the Stats tab opens and after sign in or sign out.
+async function refreshStatsTab() {
+    loadOnlineLeaderboard();
+    if (!sb) return;
+    if (!onlineUser) {
+        statsSeq++;
+        showStatsView('signedout');
+        return;
+    }
+    const seq = ++statsSeq;
+    const uid = onlineUser.id;
+    setOnlineMessage(statsMessageEl, 'Loading your stats...', '');
+    let gamesRes;
+    try {
+        [gamesRes] = await Promise.all([
+            sb.from('games')
+                .select('id, white_id, black_id, category, base_seconds, increment_seconds, rated, result, finished_at')
+                .or('white_id.eq.' + uid + ',black_id.eq.' + uid)
+                .eq('status', 'finished')
+                .order('finished_at', { ascending: false })
+                .limit(500),
+            loadOnlineAccount()
+        ]);
+    } catch (err) {
+        if (seq === statsSeq) setOnlineMessage(statsMessageEl, 'Could not load your stats. Check your internet connection and try again.', 'error');
+        return;
+    }
+    if (seq !== statsSeq || !onlineUser || onlineUser.id !== uid) return;
+    showStatsView('signedin');
+    if (gamesRes && gamesRes.error) {
+        onlineStatsGames = [];
+        setOnlineMessage(statsMessageEl, 'Could not load your games: ' + onlineErrorText(gamesRes.error), 'error');
+        renderOnlineStats();
+        return;
+    }
+    onlineStatsGames = gamesRes && Array.isArray(gamesRes.data) ? gamesRes.data : [];
+    setOnlineMessage(statsMessageEl, '', '');
+    renderOnlineStats();
 }
 
 // ---- Play page: the online card ----
@@ -1069,6 +1264,7 @@ async function onOnlineRename() {
         renderOnlineAccount();
         refreshOnlineLobbyUi();
         updateOnlineGameCard();
+        if (activeTab === 'stats' && onlineUser) renderOnlineStats();
     } catch (err) {
         setOnlineAccountMessage(onlineErrorText(err), 'error');
     }
@@ -1103,8 +1299,10 @@ async function handleOnlineAuthChange(event, session) {
         onlineUser = null;
         onlineProfile = null;
         onlineRatings = [];
+        onlineStatsGames = [];
         renderOnlineAccount();
         refreshOnlineLobbyUi();
+        if (activeTab === 'stats') refreshStatsTab();
         return;
     }
     const isNewUser = !onlineUser || onlineUser.id !== user.id;
@@ -1130,6 +1328,7 @@ async function handleOnlineAuthChange(event, session) {
             if (onlineGame) setTab('play');
         }
     }
+    if (activeTab === 'stats') refreshStatsTab();
 }
 
 // ---- Start-up ----
@@ -1149,6 +1348,7 @@ function bindOnlineEvents() {
     if (onlineRenameBtn) onlineRenameBtn.addEventListener('click', onOnlineRename);
     if (onlineSignOutBtn) onlineSignOutBtn.addEventListener('click', onOnlineSignOut);
     if (onlinePlaySignInBtn) onlinePlaySignInBtn.addEventListener('click', () => setTab('online'));
+    if (statsSignInBtn) statsSignInBtn.addEventListener('click', () => setTab('online'));
     if (onlineCancelSearchBtn) onlineCancelSearchBtn.addEventListener('click', () => cancelOnlineSearch(false));
     if (onlineBoardTabsEl) onlineBoardTabsEl.addEventListener('click', e => {
         const btn = e.target.closest('.seg-pill');
@@ -1163,6 +1363,7 @@ function onlineLibraryMissing() {
     if (onlineAuthEl) onlineAuthEl.hidden = true;
     if (onlineLeaderboardCard) onlineLeaderboardCard.hidden = true;
     if (onlineUnavailableEl) onlineUnavailableEl.hidden = false;
+    showStatsView('unavailable');
     refreshOnlineLobbyUi();
 }
 
@@ -1191,6 +1392,6 @@ async function initOnline() {
         session = null;
     }
     handleOnlineAuthChange('INITIAL_SESSION', session);
-    loadOnlineLeaderboard();
+    if (activeTab === 'stats') refreshStatsTab();
 }
 

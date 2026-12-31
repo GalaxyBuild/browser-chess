@@ -2743,6 +2743,69 @@ body.piece-dragging * {
     font-size: 0.8rem;
 }
 .online-leaderboard-card { margin-top: 14px; }
+.google-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 14px;
+    background: #ffffff;
+    color: #1f1f1f;
+    border: 1px solid #dadce0;
+    border-radius: 4px;
+    font-family: 'Roboto', 'Segoe UI', system-ui, sans-serif;
+    font-size: 0.95rem;
+    font-weight: 500;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    transition: background 0.12s, border-color 0.12s, box-shadow 0.12s;
+}
+.google-btn:hover {
+    background: #f8fafd;
+    border-color: #d2e3fc;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+.google-btn:active { background: #ecf3fe; }
+.google-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+.google-btn-icon {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
+.stats-card-gap { margin-top: 14px; }
+.stats-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px;
+}
+.stats-tile {
+    padding: 10px 12px;
+    background: var(--panel-2);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+.stats-tile-name {
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+}
+.stats-tile-value {
+    font-size: 1.35rem;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.stats-tile-sub {
+    color: var(--muted);
+    font-size: 0.8rem;
+}
 .online-leader-head {
     display: flex;
     flex-wrap: wrap;
@@ -2809,6 +2872,7 @@ body.piece-dragging * {
                 <button class="tab-btn" id="tab-review" role="tab" type="button" data-tab="review" aria-selected="false" aria-controls="boardSection reviewPanel" tabindex="-1">Review</button>
                 <button class="tab-btn" id="tab-history" role="tab" type="button" data-tab="history" aria-selected="false" aria-controls="historyPanel" tabindex="-1">History</button>
                 <button class="tab-btn" id="tab-online" role="tab" type="button" data-tab="online" aria-selected="false" aria-controls="onlinePanel" tabindex="-1">Online</button>
+                <button class="tab-btn" id="tab-stats" role="tab" type="button" data-tab="stats" aria-selected="false" aria-controls="statsPanel" tabindex="-1">Stats</button>
                 <button class="tab-btn" id="tab-settings" role="tab" type="button" data-tab="settings" aria-selected="false" aria-controls="settingsPanel" tabindex="-1">Settings</button>
             </nav>
         </header>
@@ -3171,7 +3235,7 @@ body.piece-dragging * {
             <div class="online-page">
                 <div class="lobby-head">
                     <h1>Online</h1>
-                    <p>Sign in or create an account to play online with another player. Your ratings and the leaderboard are here.</p>
+                    <p>Sign in or create an account to play online with another player. Your ratings are here. Your stats and the leaderboard are on the Stats tab.</p>
                 </div>
                 <div id="onlineUnavailable" class="panel-card" hidden>
                     <p class="empty-text">Online play is not available right now. Check your internet connection and reload the page.</p>
@@ -3192,7 +3256,10 @@ body.piece-dragging * {
                             </div>
                         </form>
                         <div class="online-sep">or</div>
-                        <button id="onlineGoogleBtn" class="tool-btn" type="button">Sign in with Google</button>
+                        <button id="onlineGoogleBtn" class="google-btn" type="button">
+                            <svg class="google-btn-icon" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303c-1.649 4.657-6.08 8-11.303 8-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917z"/><path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.268 4 24 4 16.318 4 9.656 8.337 6.306 14.691z"/><path fill="#4CAF50" d="M24 44c5.166 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.211 35.091 26.715 36 24 36c-5.202 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44z"/><path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303c-.792 2.237-2.231 4.166-4.087 5.571l6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917z"/></svg>
+                            <span>Sign in with Google</span>
+                        </button>
                     </div>
                     <div class="panel-card">
                         <h2>Create account</h2>
@@ -3241,6 +3308,36 @@ body.piece-dragging * {
                             <h2>Your ratings</h2>
                             <div id="onlineRatings" class="online-ratings"></div>
                         </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section id="statsPanel" class="tab-panel online-panel" role="tabpanel" aria-labelledby="tab-stats" hidden>
+            <div class="online-page">
+                <div class="lobby-head">
+                    <h1>Stats</h1>
+                    <p>Your online chess stats and the leaderboard for each time control.</p>
+                </div>
+                <div id="statsUnavailable" class="panel-card" hidden>
+                    <p class="empty-text">Stats are not available right now. Check your internet connection and reload the page.</p>
+                </div>
+                <div id="statsSignedOut" class="panel-card" hidden>
+                    <p class="empty-text">Sign in on the Online tab to see your stats.</p>
+                    <div class="online-actions">
+                        <button id="statsSignInBtn" class="tool-btn primary-btn" type="button">Go to Online</button>
+                    </div>
+                </div>
+                <div id="statsSignedIn" hidden>
+                    <p id="statsMessage" class="online-message" role="status"></p>
+                    <div class="panel-card">
+                        <h2>Your stats</h2>
+                        <p class="online-user">Signed in as <strong id="statsUsername"></strong></p>
+                        <div id="statsTiles" class="stats-tiles"></div>
+                    </div>
+                    <div class="panel-card stats-card-gap">
+                        <h2>By time control</h2>
+                        <div id="statsCategories"></div>
                     </div>
                 </div>
                 <div class="panel-card online-leaderboard-card" id="onlineLeaderboardCard">
@@ -3934,6 +4031,16 @@ const onlineRatingsEl = document.getElementById('onlineRatings');
 const onlineLeaderboardEl = document.getElementById('onlineLeaderboard');
 const onlineLeaderboardCard = document.getElementById('onlineLeaderboardCard');
 const onlineBoardTabsEl = document.getElementById('onlineBoardTabs');
+let statsSeq = 0;                 // guards against a stale stats answer
+let onlineStatsGames = [];        // finished online games of the signed-in player
+const statsUnavailableEl = document.getElementById('statsUnavailable');
+const statsSignedOutEl = document.getElementById('statsSignedOut');
+const statsSignedInEl = document.getElementById('statsSignedIn');
+const statsSignInBtn = document.getElementById('statsSignInBtn');
+const statsMessageEl = document.getElementById('statsMessage');
+const statsUsernameEl = document.getElementById('statsUsername');
+const statsTilesEl = document.getElementById('statsTiles');
+const statsCategoriesEl = document.getElementById('statsCategories');
 const onlineSignInForm = document.getElementById('onlineSignInForm');
 const onlineSignInEmail = document.getElementById('onlineSignInEmail');
 const onlineSignInPassword = document.getElementById('onlineSignInPassword');
@@ -3959,6 +4066,7 @@ const onlineSearchNote = document.getElementById('onlineSearchNote');
 const onlineCancelSearchBtn = document.getElementById('onlineCancelSearchBtn');
 const onlineGameCard = document.getElementById('onlineGameCard');
 const onlineGameInfoEl = document.getElementById('onlineGameInfo');
+const statsPanelEl = document.getElementById('statsPanel');
 const historyStatsEl = document.getElementById('historyStats');
 const historyListEl = document.getElementById('historyList');
 const historyClearBtn = document.getElementById('historyClearBtn');
@@ -4105,8 +4213,8 @@ function inReview() {
     return activeTab === 'review' && (isGameOver() || freeAnalysis);
 }
 
-// ---- Tabs: Home, Play, Review, History, Online and Settings ----
-const TABS = ['home', 'play', 'review', 'history', 'online', 'settings'];
+// ---- Tabs: Home, Play, Review, History, Online, Stats and Settings ----
+const TABS = ['home', 'play', 'review', 'history', 'online', 'stats', 'settings'];
 
 // Show the analysis card in the Review tab, or the "no analysis yet" card.
 function syncReviewCard() {
@@ -4176,6 +4284,7 @@ function setTab(name, opts) {
     updateTabUi();
     if (activeTab === 'history') renderHistory();
     if (activeTab === 'online') refreshOnlineTab();
+    if (activeTab === 'stats') refreshStatsTab();
     if (changed) render();
     updateButtons();
     if (activeTab === 'play' || activeTab === 'review') updateEvalBar();
@@ -4198,6 +4307,7 @@ function updateTabUi() {
     historyPanelEl.hidden = activeTab !== 'history';
     settingsPanelEl.hidden = activeTab !== 'settings';
     onlinePanelEl.hidden = activeTab !== 'online';
+    statsPanelEl.hidden = activeTab !== 'stats';
     sidePanelEl.dataset.view = activeTab === 'review' ? 'review' : 'play';
     playLobbyEl.hidden = playView !== 'lobby';
     playGameBarEl.hidden = activeTab !== 'play' || playView !== 'game';
