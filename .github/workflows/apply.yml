@@ -1,0 +1,29 @@
+name: Apply staged patch
+on: push
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: "github.event.head_commit.message == 'Add staged patch: online play'"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          cat .push.b64.* | tr -d '\n' | base64 -d | gunzip > /tmp/apply.patch
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          echo "index.html $(git hash-object index.html)"
+          echo "README.md $(git hash-object README.md)"
+          echo "online.js $(git hash-object online.js)"
+      - name: Commit and push
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git rm -q .github/workflows/apply.yml .push.b64.*
+          git commit -m "Apply: online play (Supabase)"
+          git push
