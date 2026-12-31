@@ -22,7 +22,11 @@
 
 -- 1. One queue row per player and time control, with a primary key and a
 -- replica identity for Realtime deletes.
--- Remove duplicate rows first, so the primary key can always be added.
+-- Set the replica identity FIRST: without it, every delete on this table
+-- fails, including the clean-up delete below.
+alter table public.matchmaking_queue replica identity full;
+
+-- Remove duplicate rows, so the primary key can always be added.
 delete from public.matchmaking_queue a
  using public.matchmaking_queue b
  where a.ctid < b.ctid
@@ -61,8 +65,6 @@ begin
     end if;
 end;
 $$;
-
-alter table public.matchmaking_queue replica identity full;
 
 -- 2. Join the queue for one or more time controls (in seconds). p_controls is
 -- a JSON array of { "base": seconds, "inc": seconds } objects. For each time
