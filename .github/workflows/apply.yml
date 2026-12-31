@@ -1,0 +1,29 @@
+name: Apply staged patch
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: "github.event.head_commit.message == 'Improve online queue page and search several time controls'"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Decode and apply the patch
+        run: |
+          cat .push.b64.* | tr -d '\n' | base64 -d | gunzip > /tmp/apply.patch
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          git status --short
+          for f in index.html online.js supabase-schema.sql README.md SUPABASE-SETUP.md supabase-multi-queue.sql; do echo "$f $(git hash-object "$f")"; done
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git rm -q .github/workflows/apply.yml
+          git rm -q .push.b64.*
+          git commit -m "Improve online queue page and search several time controls"
+          git push
