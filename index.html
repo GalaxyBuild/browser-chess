@@ -3357,7 +3357,8 @@ body.piece-dragging * {
                 <button id="drawBtn" class="tool-btn" type="button">Offer draw</button>
                 <button id="resignBtn" class="tool-btn" type="button">Resign</button>
                 <button id="cancelPremoveBtn" class="tool-btn" type="button" hidden>Cancel premove</button>
-                <button id="exportBtn" class="tool-btn bar-end" type="button" disabled>Export PGN</button>
+                <button id="evalToggleBtn" class="tool-btn switch-btn bar-end" type="button" aria-pressed="true" title="Show or hide the evaluation bar beside the board.">Eval bar: On</button>
+                <button id="exportBtn" class="tool-btn" type="button" disabled>Export PGN</button>
             </div>
         </div>
 
@@ -3741,13 +3742,6 @@ body.piece-dragging * {
         <section id="settingsPanel" class="tab-panel settings-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
             <div class="panel-card">
                 <h2>Game display</h2>
-                <div class="setting-row">
-                    <div>
-                        <div class="setting-name">Evaluation bar</div>
-                        <div class="setting-desc">Shows the computer's score for the position. White is at the bottom.</div>
-                    </div>
-                    <button id="evalToggleBtn" class="tool-btn switch-btn" type="button" aria-pressed="true">On</button>
-                </div>
                 <div class="setting-row">
                     <div>
                         <div class="setting-name">Sound</div>
@@ -4672,7 +4666,7 @@ function setTab(name, opts) {
         else location.hash = name;
     }
     updateTabUi();
-    if (activeTab === 'history') renderHistory();
+    if (activeTab === 'history') { renderHistory(); syncOnlineHistoryAnalysis(); }
     if (activeTab === 'online') refreshOnlineTab();
     if (activeTab === 'stats') refreshStatsTab();
     if (changed) render();
@@ -7039,7 +7033,12 @@ function updateButtons() {
     // The Cancel premove button shows while a premove, or a premove piece, is set.
     cancelPremoveBtn.hidden = !(premove || (selectingPremove && selected));
     updateAnnotationButtons();
-    evalToggleBtn.textContent = showEval ? 'On' : 'Off';
+    const onlineLive = online && onlineActive && !isGameOver();
+    evalToggleBtn.disabled = onlineLive;
+    evalToggleBtn.title = onlineLive
+        ? 'The eval bar shows after the online game ends.'
+        : 'Show or hide the evaluation bar beside the board.';
+    evalToggleBtn.textContent = showEval ? 'Eval bar: On' : 'Eval bar: Off';
     evalToggleBtn.setAttribute('aria-pressed', showEval ? 'true' : 'false');
     soundToggleBtn.textContent = soundOn ? 'On' : 'Off';
     soundToggleBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
@@ -7282,7 +7281,8 @@ function recordGameInHistory() {
         result: gameResult(),
         moves: gameMoves.slice(),
         extraResult: extraResult ? Object.assign({}, extraResult) : null,
-        accuracy: null
+        accuracy: null,
+        onlineGameId: mode === 'online' && onlineGame ? onlineGame.id : null
     };
     list.unshift(entry);
     saveHistory(list);
@@ -7480,6 +7480,43 @@ function renderHistory() {
         });
         historyListEl.appendChild(card);
     }
+}
+
+// Online games: get the Game Review analysis that a player saved from the
+// server, so both players see it in Game History. Runs when History opens.
+let onlineHistorySyncBusy = false;
+async function syncOnlineHistoryAnalysis() {
+    if (onlineHistorySyncBusy || typeof sb === 'undefined' || !sb || !onlineUser) return;
+    const list = loadHistory();
+    const need = list.filter(e => e && e.mode === 'online' && e.onlineGameId && !(e.analysis && Array.isArray(e.analysis.rows)));
+    if (need.length === 0) return;
+    onlineHistorySyncBusy = true;
+    try {
+        const ids = Array.from(new Set(need.map(e => e.onlineGameId)));
+        const res = await sb.from('games').select('id, analysis').in('id', ids);
+        const rows = res && !res.error && Array.isArray(res.data) ? res.data : [];
+        let changed = false;
+        for (const row of rows) {
+            const a = row && row.analysis;
+            if (!a || typeof a !== 'object' || !Array.isArray(a.rows)) continue;
+            for (const e of list) {
+                if (!e || e.onlineGameId !== row.id || (e.analysis && Array.isArray(e.analysis.rows))) continue;
+                if (a.rows.length !== e.moves.length) continue;
+                e.analysis = a;
+                e.accuracy = a.accuracy && typeof a.accuracy === 'object'
+                    ? { w: a.accuracy.w, b: a.accuracy.b }
+                    : null;
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveHistory(list);
+            if (activeTab === 'history') renderHistory();
+        }
+    } catch (err) {
+        // offline or signed out: the local history stays as it is
+    }
+    onlineHistorySyncBusy = false;
 }
 
 // Open a game from the history list, ready to review with Analyze game.
@@ -9847,8 +9884,13 @@ function storedReviewEval() {
 // while the computer is thinking.
 function updateEvalBar() {
     const dgtLive = dgtLiveDisplay();
-    const wantEval = dgtLive ? dgtShowEval : showEval;
-    const wantLines = dgtLive ? dgtShowLines : showEval;
+    // No eval bar (and no engine search) while an online game is live. Once the
+    // game is over it shows the evaluation of the position on the board, also
+    // while the player looks back through the moves.
+    const onlineLive = mode === 'online' && !inReview() && activeTab === 'play' && playView === 'game' && !isGameOver();
+    const useEval = showEval && !onlineLive;
+    const wantEval = dgtLive ? dgtShowEval : useEval;
+    const wantLines = dgtLive ? dgtShowLines : useEval;
     evalBarEl.hidden = !wantEval;
     if (!wantLines) {
         engineLinesKey = '';
@@ -10252,6 +10294,11 @@ analyzeBtn.addEventListener('click', () => {
                 entry.analysis = analysisSnapshot();
                 saveHistory(list);
                 renderHistory();
+                // Save the review with the online game, so the other player
+                // sees the same analysis in Game History.
+                if (entry.mode === 'online' && entry.onlineGameId && typeof onlineSaveAnalysis === 'function') {
+                    onlineSaveAnalysis(entry.onlineGameId, entry.analysis);
+                }
             }
         }
         render();

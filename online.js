@@ -1197,6 +1197,18 @@ function refreshOnlineAfterGame() {
     if (activeTab === 'online') loadOnlineLeaderboard();
 }
 
+// Save the Game Review analysis of a finished online game on the server, so the
+// other player also sees it in Game History.
+async function onlineSaveAnalysis(gameId, analysis) {
+    if (!sb || !onlineUser || !gameId || !analysis) return;
+    try {
+        await sb.rpc('save_game_analysis', { p_game_id: gameId, p_analysis: analysis });
+    } catch (err) {
+        // The local history keeps the analysis; the other player can still
+        // analyze the game on their side.
+    }
+}
+
 // ---- Clocks ----
 
 function updateOnlineClockDisplay() {

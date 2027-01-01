@@ -57,7 +57,7 @@ What the script creates:
 | --- | --- |
 | `profiles` | One row per account: id (same as `auth.users.id`) and username. Created by a trigger for email signup and Google sign-in. |
 | `player_ratings` | Four rows per player, one per category (Bullet, Blitz, Rapid, Classical): rating (starts at 1200), games, wins, losses, draws. |
-| `games` | One row per online game: players, category, time control, clocks, turn, status, result, reason, rating before/after, draw offer. |
+| `games` | One row per online game: players, category, time control, clocks, turn, status, result, reason, rating before/after, draw offer, and the Game Review analysis (`analysis`) of a finished game. |
 | `moves` | One row per move: game, ply, color, UCI, SAN, FEN after the move. |
 | `matchmaking_queue` | Players who are waiting for a game, with category, time control, rating, rated flag, status and game id. |
 | `player_stats` view | Player + category + rating + games/wins/losses/draws + win rate. |
@@ -241,6 +241,7 @@ their rating, game result or opponent directly.
 | `declare_result(game_id, result, reason)` | Ends the game from the board position: `checkmate` (with the winner), or a draw with `stalemate`, `insufficient_material`, `fifty_moves` or `threefold_repetition`. |
 | `offer_draw(game_id)` / `respond_draw(game_id, accept)` | Offers and answers a draw. The offer stays open for 5 minutes. |
 | `abort_game(game_id)` | Cancels a game with fewer than two moves played (the first two moves). No rating change. From the third move on, use `resign_game`. |
+| `save_game_analysis(game_id, analysis)` | Saves the Game Review analysis of a finished or aborted game on the game row (`games.analysis`). Only the two players of the game may call it, and only after the game has ended. Both players then see the same analysis in Game History. |
 | `leaderboards` view | `select * from leaderboards where category = 'blitz' order by rank` (one category) or no filter (all four). |
 | `player_stats` view | `select * from player_stats where player_id = '...'` for one player's stats in all four categories. |
 

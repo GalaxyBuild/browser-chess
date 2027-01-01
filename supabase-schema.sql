@@ -123,6 +123,7 @@ create table public.games (
     draw_offered_by     uuid references public.profiles (id) on delete set null,
     draw_offered_at     timestamptz,
     pgn                 text,
+    analysis            jsonb,
     started_at          timestamptz not null default now(),
     last_move_at        timestamptz,
     finished_at         timestamptz,
@@ -967,6 +968,45 @@ begin
 end;
 $$;
 
+-- Save the Game Review analysis of a finished (or aborted) game. Both players
+-- can read it from the games row and see the same review in Game History.
+create or replace function public.save_game_analysis(
+    p_game_id uuid,
+    p_analysis jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    v_uid uuid := auth.uid();
+    g public.games%rowtype;
+begin
+    if v_uid is null then
+        raise exception 'not signed in';
+    end if;
+    select * into g from public.games where id = p_game_id for update;
+    if not found then
+        raise exception 'game not found';
+    end if;
+    if v_uid <> g.white_id and v_uid <> g.black_id then
+        raise exception 'not a player of this game';
+    end if;
+    if g.status = 'active' then
+        raise exception 'game is still active';
+    end if;
+    if p_analysis is null or jsonb_typeof(p_analysis) <> 'object' then
+        raise exception 'bad analysis';
+    end if;
+    if pg_column_size(p_analysis) > 200000 then
+        raise exception 'analysis too large';
+    end if;
+    update public.games set analysis = p_analysis where id = p_game_id;
+    return jsonb_build_object('saved', true);
+end;
+$$;
+
 -- Declare a result that comes from the board position, checked by the browser
 -- chess rules after the last move: checkmate (winner), or stalemate,
 -- insufficient material, the fifty-move rule and threefold repetition (draw).
@@ -1239,6 +1279,7 @@ revoke all on function public.submit_move(uuid, text, text, text) from public, a
 revoke all on function public.resign_game(uuid) from public, anon, authenticated;
 revoke all on function public.abort_game(uuid) from public, anon, authenticated;
 revoke all on function public.claim_timeout(uuid) from public, anon, authenticated;
+revoke all on function public.save_game_analysis(uuid, jsonb) from public, anon, authenticated;
 revoke all on function public.declare_result(uuid, text, text) from public, anon, authenticated;
 revoke all on function public.offer_draw(uuid) from public, anon, authenticated;
 revoke all on function public.respond_draw(uuid, boolean) from public, anon, authenticated;
@@ -1251,6 +1292,7 @@ grant execute on function public.submit_move(uuid, text, text, text) to authenti
 grant execute on function public.resign_game(uuid) to authenticated;
 grant execute on function public.abort_game(uuid) to authenticated;
 grant execute on function public.claim_timeout(uuid) to authenticated;
+grant execute on function public.save_game_analysis(uuid, jsonb) to authenticated;
 grant execute on function public.declare_result(uuid, text, text) to authenticated;
 grant execute on function public.offer_draw(uuid) to authenticated;
 grant execute on function public.respond_draw(uuid, boolean) to authenticated;
