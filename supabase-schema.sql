@@ -8,7 +8,8 @@
 --   1. Tables: profiles, player_ratings, games, moves, matchmaking_queue
 --   2. Speed categories and time controls (Bullet, Blitz, Rapid, Classical)
 --   3. Elo rating function and game finish function
---   4. Matchmaking functions (join_queue_multi, join_queue, queue_heartbeat, leave_queue)
+--   4. Matchmaking functions (join_queue_multi, join_queue, queue_heartbeat, leave_queue),
+--      with rated / unrated games and similar time control matching
 --   5. Game functions (submit_move, resign_game, abort_game, claim_timeout,
 --      declare_result, offer_draw, respond_draw)
 --   6. Leaderboard and stats views
@@ -39,7 +40,9 @@ drop table if exists public.games cascade;
 drop table if exists public.player_ratings cascade;
 drop table if exists public.profiles cascade;
 
+drop function if exists public.join_queue_multi(jsonb, boolean, boolean) cascade;
 drop function if exists public.join_queue_multi(jsonb) cascade;
+drop function if exists public.join_queue(integer, integer, boolean, boolean) cascade;
 drop function if exists public.join_queue(integer, integer) cascade;
 drop function if exists public.queue_heartbeat() cascade;
 drop function if exists public.leave_queue() cascade;
@@ -169,6 +172,7 @@ create table public.matchmaking_queue (
     increment_seconds   integer not null check (increment_seconds between 0 and 180),
     rating              integer not null,
     status              text not null default 'waiting' check (status in ('waiting', 'matched')),
+    rated               boolean not null default true,
     game_id             uuid references public.games (id) on delete cascade,
     joined_at           timestamptz not null default now(),
     last_seen_at        timestamptz not null default now(),
@@ -451,14 +455,19 @@ $$;
 -- ----------------------------------------------------------------------------
 
 -- Join the queue for one or more time controls (in seconds). p_controls is
--- a JSON array of { "base": seconds, "inc": seconds } objects. For each time
--- control the function looks for the closest waiting opponent with the same
--- category and the same base + increment, then makes a game right away. The
--- rating window is 100 points plus 25 points for each 10 seconds the waiting
--- opponent has waited, up to 600 points.
+-- a JSON array of { "base": seconds, "inc": seconds } objects.
+-- p_rated: true for a rated game, false for an unrated game.
+-- p_flexible: true also matches a waiting player in a similar time control of
+-- the same category (base within 2 times, increment within 5 seconds).
 -- Returns { matched: false, waiting } while waiting, or
--- { matched: true, game_id, category, color } when a game starts.
-create or replace function public.join_queue_multi(p_controls jsonb)
+-- { matched: true, game_id, category, base, inc, rated, flexible, color }
+-- when a game starts. "base" and "inc" are the time control of the game, and
+-- "flexible" is true when it differs from the picked one.
+create or replace function public.join_queue_multi(
+    p_controls jsonb,
+    p_rated boolean default true,
+    p_flexible boolean default false
+)
 returns jsonb
 language plpgsql
 security definer
@@ -473,7 +482,12 @@ declare
     v_seen text[] := '{}';
     v_category text;
     v_rating integer;
+    v_rated boolean := coalesce(p_rated, true);
+    v_flexible boolean := coalesce(p_flexible, false);
     v_opp public.matchmaking_queue%rowtype;
+    v_found boolean;
+    v_game_base integer;
+    v_game_inc integer;
     v_game_id uuid;
     v_white uuid;
     v_black uuid;
@@ -528,22 +542,59 @@ begin
           from public.player_ratings
          where player_id = v_uid and category = v_category;
 
+        v_found := false;
+        v_game_base := v_base;
+        v_game_inc := v_inc;
+
+        -- Same time control and same rated setting.
         select q.* into v_opp
           from public.matchmaking_queue q
          where q.player_id <> v_uid
            and q.status = 'waiting'
+           and q.rated = v_rated
            and q.category = v_category
            and q.base_seconds = v_base
            and q.increment_seconds = v_inc
-           and abs(q.rating - v_rating) <= least(
+           and (not v_rated or abs(q.rating - v_rating) <= least(
                    600,
                    100 + 25 * greatest(0, floor(extract(epoch from (now() - q.joined_at)) / 10)::integer)
-               )
+               ))
          order by abs(q.rating - v_rating), q.joined_at
          limit 1
          for update of q skip locked;
 
         if found then
+            v_found := true;
+        elsif v_flexible then
+            -- Similar time control: same category, base within 2 times, and
+            -- increment within 5 seconds. The game uses the waiting player's
+            -- time control, because that is the one they picked.
+            select q.* into v_opp
+              from public.matchmaking_queue q
+             where q.player_id <> v_uid
+               and q.status = 'waiting'
+               and q.rated = v_rated
+               and q.category = v_category
+               and abs(q.increment_seconds - v_inc) <= 5
+               and greatest(q.base_seconds, v_base) <= 2 * least(q.base_seconds, v_base)
+               and (not v_rated or abs(q.rating - v_rating) <= least(
+                       600,
+                       100 + 25 * greatest(0, floor(extract(epoch from (now() - q.joined_at)) / 10)::integer)
+                   ))
+             order by abs(q.base_seconds - v_base) + 10 * abs(q.increment_seconds - v_inc),
+                      abs(q.rating - v_rating),
+                      q.joined_at
+             limit 1
+             for update of q skip locked;
+
+            if found then
+                v_found := true;
+                v_game_base := v_opp.base_seconds;
+                v_game_inc := v_opp.increment_seconds;
+            end if;
+        end if;
+
+        if v_found then
             if random() < 0.5 then
                 v_white := v_uid;
                 v_black := v_opp.player_id;
@@ -554,10 +605,10 @@ begin
 
             insert into public.games (
                 white_id, black_id, category, base_seconds, increment_seconds,
-                white_time_ms, black_time_ms
+                rated, white_time_ms, black_time_ms
             ) values (
-                v_white, v_black, v_category, v_base, v_inc,
-                v_base::bigint * 1000, v_base::bigint * 1000
+                v_white, v_black, v_category, v_game_base, v_game_inc,
+                v_rated, v_game_base::bigint * 1000, v_game_base::bigint * 1000
             )
             returning id into v_game_id;
 
@@ -566,34 +617,38 @@ begin
             delete from public.matchmaking_queue
              where player_id = v_opp.player_id
                and status = 'waiting'
-               and not (base_seconds = v_base and increment_seconds = v_inc);
+               and not (base_seconds = v_game_base and increment_seconds = v_game_inc);
             update public.matchmaking_queue
                set status = 'matched', game_id = v_game_id, last_seen_at = now()
              where player_id = v_opp.player_id
-               and base_seconds = v_base
-               and increment_seconds = v_inc;
+               and base_seconds = v_game_base
+               and increment_seconds = v_game_inc;
 
             -- I am matched too: remove my waiting rows and add my matched row.
             delete from public.matchmaking_queue
              where player_id = v_uid and status = 'waiting';
             insert into public.matchmaking_queue (
-                player_id, category, base_seconds, increment_seconds, rating, status, game_id
+                player_id, category, base_seconds, increment_seconds, rating, status, game_id, rated
             ) values (
-                v_uid, v_category, v_base, v_inc, v_rating, 'matched', v_game_id
+                v_uid, v_category, v_game_base, v_game_inc, v_rating, 'matched', v_game_id, v_rated
             );
 
             return jsonb_build_object(
                 'matched', true,
                 'game_id', v_game_id,
                 'category', v_category,
+                'base', v_game_base,
+                'inc', v_game_inc,
+                'rated', v_rated,
+                'flexible', (v_game_base <> v_base or v_game_inc <> v_inc),
                 'color', case when v_white = v_uid then 'w' else 'b' end
             );
         end if;
 
         insert into public.matchmaking_queue (
-            player_id, category, base_seconds, increment_seconds, rating
+            player_id, category, base_seconds, increment_seconds, rating, rated
         ) values (
-            v_uid, v_category, v_base, v_inc, v_rating
+            v_uid, v_category, v_base, v_inc, v_rating, v_rated
         );
         v_count := v_count + 1;
     end loop;
@@ -605,9 +660,14 @@ begin
 end;
 $$;
 
--- 3. Join the queue for one time control. Kept for older pages; it calls
+-- Join the queue for one time control. Kept for older pages; it calls
 -- join_queue_multi with one time control.
-create or replace function public.join_queue(p_base_seconds integer, p_increment_seconds integer)
+create or replace function public.join_queue(
+    p_base_seconds integer,
+    p_increment_seconds integer,
+    p_rated boolean default true,
+    p_flexible boolean default false
+)
 returns jsonb
 language plpgsql
 security definer
@@ -617,12 +677,18 @@ declare
     v_res jsonb;
 begin
     v_res := public.join_queue_multi(
-        jsonb_build_array(jsonb_build_object('base', p_base_seconds, 'inc', p_increment_seconds))
+        jsonb_build_array(jsonb_build_object('base', p_base_seconds, 'inc', p_increment_seconds)),
+        p_rated,
+        p_flexible
     );
     return jsonb_build_object(
         'matched', v_res -> 'matched',
         'game_id', v_res -> 'game_id',
         'category', v_res -> 'category',
+        'base', v_res -> 'base',
+        'inc', v_res -> 'inc',
+        'rated', v_res -> 'rated',
+        'flexible', v_res -> 'flexible',
         'color', v_res -> 'color'
     );
 end;
@@ -1145,8 +1211,8 @@ revoke all on function public.ensure_profile(uuid) from public, anon, authentica
 revoke all on function public.handle_new_user() from public, anon, authenticated;
 revoke all on function public.finish_game(uuid, text, text) from public, anon, authenticated;
 
-revoke all on function public.join_queue_multi(jsonb) from public, anon, authenticated;
-revoke all on function public.join_queue(integer, integer) from public, anon, authenticated;
+revoke all on function public.join_queue_multi(jsonb, boolean, boolean) from public, anon, authenticated;
+revoke all on function public.join_queue(integer, integer, boolean, boolean) from public, anon, authenticated;
 revoke all on function public.queue_heartbeat() from public, anon, authenticated;
 revoke all on function public.leave_queue() from public, anon, authenticated;
 revoke all on function public.submit_move(uuid, text, text, text) from public, anon, authenticated;
@@ -1157,8 +1223,8 @@ revoke all on function public.declare_result(uuid, text, text) from public, anon
 revoke all on function public.offer_draw(uuid) from public, anon, authenticated;
 revoke all on function public.respond_draw(uuid, boolean) from public, anon, authenticated;
 
-grant execute on function public.join_queue_multi(jsonb) to authenticated;
-grant execute on function public.join_queue(integer, integer) to authenticated;
+grant execute on function public.join_queue_multi(jsonb, boolean, boolean) to authenticated;
+grant execute on function public.join_queue(integer, integer, boolean, boolean) to authenticated;
 grant execute on function public.queue_heartbeat() to authenticated;
 grant execute on function public.leave_queue() to authenticated;
 grant execute on function public.submit_move(uuid, text, text, text) to authenticated;

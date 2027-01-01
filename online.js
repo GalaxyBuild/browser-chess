@@ -438,7 +438,7 @@ function updateOnlineSearchTimer() {
     onlineSearchTimer.textContent = onlineQueueClockText(ms);
 }
 
-// One pill per time control in the search.
+// One pill per time control in the search, then pills for the game options.
 function renderOnlineSearchChips() {
     if (!onlineSearchChips) return;
     onlineSearchChips.innerHTML = '';
@@ -452,6 +452,24 @@ function renderOnlineSearchChips() {
         chip.appendChild(small);
         onlineSearchChips.appendChild(chip);
     }
+    const ratedChip = document.createElement('span');
+    ratedChip.className = 'online-search-chip online-search-tag';
+    ratedChip.textContent = onlineQueue.rated ? 'Rated' : 'Unrated';
+    onlineSearchChips.appendChild(ratedChip);
+    if (onlineQueue.flexible) {
+        const flexChip = document.createElement('span');
+        flexChip.className = 'online-search-chip online-search-tag';
+        flexChip.textContent = 'Similar time controls allowed';
+        onlineSearchChips.appendChild(flexChip);
+    }
+}
+
+// The rated and similar-time-control options picked on the Play page.
+function onlineQueueRated() {
+    return !onlineRatedToggle || onlineRatedToggle.checked;
+}
+function onlineQueueFlexible() {
+    return !!(onlineFlexibleToggle && onlineFlexibleToggle.checked);
 }
 
 function refreshOnlineLobbyUi() {
@@ -467,25 +485,35 @@ function refreshOnlineLobbyUi() {
     const signedIn = !!onlineUser;
     const queued = !!onlineQueue;
     const picked = onlinePickedControls();
+    const rated = queued ? onlineQueue.rated : onlineQueueRated();
+    const flexible = queued ? onlineQueue.flexible : onlineQueueFlexible();
     onlinePlaySignedOut.hidden = signedIn;
     onlinePlaySearch.hidden = !queued;
     onlinePlayStatus.hidden = queued || !signedIn;
+    if (onlineRatedToggle) onlineRatedToggle.disabled = queued;
+    if (onlineFlexibleToggle) onlineFlexibleToggle.disabled = queued;
     if (!signedIn) {
         onlinePlayStatus.textContent = 'Sign in or create an account to play online with another player.';
     } else if (!queued && picked.length > 1) {
         const name = onlineProfile ? onlineProfile.username : 'you';
         onlinePlayStatus.textContent = name + ' · Search in ' + picked.map(onlineControlText).join(', ') +
+            ' · ' + (rated ? 'Rated' : 'Unrated') + (flexible ? ', similar time controls allowed' : '') +
             '. You get a game when an opponent picks any of them.';
     } else if (!queued) {
         const tc = picked[0] || clockControl;
         const cat = onlineTimeCategory(tc.base, tc.inc);
         const r = onlineRatingFor(cat);
         const name = onlineProfile ? onlineProfile.username : 'you';
-        onlinePlayStatus.textContent = name + (r ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + tc.name +
-            '. Both clocks start at once and run for the whole game.';
+        const showRating = r && rated;
+        onlinePlayStatus.textContent = name + (showRating ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + tc.name +
+            ' · ' + (rated ? 'Rated' : 'Unrated') +
+            (flexible ? ', similar ' + catName(cat) + ' time controls allowed' : '') +
+            (rated ? '. Both clocks start at once and run for the whole game.' : '. No rating change.');
     }
     if (queued) {
-        let note = 'Waiting in ' + onlineQueue.controls.map(onlineControlText).join(', ') + '. Keep this page open.';
+        let note = 'Waiting in ' + onlineQueue.controls.map(onlineControlText).join(', ') +
+            ' · ' + (onlineQueue.rated ? 'Rated' : 'Unrated') +
+            (onlineQueue.flexible ? ' · similar time controls allowed' : '') + '. Keep this page open.';
         if (onlineQueue.note) note += ' ' + onlineQueue.note;
         if (onlineSearchNote) onlineSearchNote.textContent = note;
         renderOnlineSearchChips();
@@ -578,34 +606,35 @@ function onlineMissingFunction(error) {
     return code === 'PGRST202' || msg.includes('could not find the function') || msg.includes('schema cache');
 }
 
-// Join the queue for one or more time controls. Uses join_queue_multi when the
-// server has it, and falls back to join_queue (one time control) when it does not.
-async function onlineJoinQueueRpc(controls) {
-    if (controls.length > 1) {
-        let res;
-        try {
-            res = await sb.rpc('join_queue_multi', {
-                p_controls: controls.map(c => ({ base: c.base, inc: c.inc }))
-            });
-        } catch (err) {
-            res = { error: err };
-        }
-        if (!res.error || !onlineMissingFunction(res.error)) return { res: res, fellBack: false };
-        // Old server: queue the first time control with join_queue.
-        try {
-            res = await sb.rpc('join_queue', { p_base_seconds: controls[0].base, p_increment_seconds: controls[0].inc });
-        } catch (err) {
-            res = { error: err };
-        }
-        return { res: res, fellBack: true };
-    }
+// Join the queue with the picked time controls and the game options. The rated
+// and similar-time-control options need the newer server function. If the
+// server does not have it yet, older calls are tried so the search can start.
+async function onlineJoinQueueRpc(controls, opts) {
+    const rated = !opts || opts.rated !== false;
+    const flexible = !!(opts && opts.flexible);
+    const list = controls.map(c => ({ base: c.base, inc: c.inc }));
     let res;
+    try {
+        res = await sb.rpc('join_queue_multi', { p_controls: list, p_rated: rated, p_flexible: flexible });
+    } catch (err) {
+        res = { error: err };
+    }
+    if (!res.error || !onlineMissingFunction(res.error)) return { res: res, fellBack: null };
+    // Older server: join_queue_multi with one argument (controls only, rated games).
+    try {
+        res = await sb.rpc('join_queue_multi', { p_controls: list });
+    } catch (err) {
+        res = { error: err };
+    }
+    if (!res.error) return { res: res, fellBack: 'options' };
+    if (!onlineMissingFunction(res.error)) return { res: res, fellBack: null };
+    // Oldest server: join_queue with one time control.
     try {
         res = await sb.rpc('join_queue', { p_base_seconds: controls[0].base, p_increment_seconds: controls[0].inc });
     } catch (err) {
         res = { error: err };
     }
-    return { res: res, fellBack: false };
+    return { res: res, fellBack: 'single' };
 }
 
 async function startOnlineSearch() {
@@ -621,12 +650,13 @@ async function startOnlineSearch() {
         onlinePlayStatus.textContent = 'Pick a time control with a clock for online play (30 seconds to 3 hours).';
         return;
     }
-    onlineQueue = { controls: controls, startedAt: Date.now(), note: '' };
+    const opts = { rated: onlineQueueRated(), flexible: onlineQueueFlexible() };
+    onlineQueue = { controls: controls, startedAt: Date.now(), note: '', rated: opts.rated, flexible: opts.flexible };
     refreshOnlineLobbyUi();
     if (typeof syncTimeChips === 'function') syncTimeChips();
     updateOnlineSearchTimer();
     onlineSearchTicker = setInterval(updateOnlineSearchTimer, 500);
-    const out = await onlineJoinQueueRpc(controls);
+    const out = await onlineJoinQueueRpc(controls, opts);
     const res = out.res;
     const data = res && res.data ? res.data : {};
     if (!onlineQueue) {
@@ -635,13 +665,17 @@ async function startOnlineSearch() {
         else onlineLeaveQueueOnServer();
         return;
     }
-    if (out.fellBack) {
+    if (out.fellBack === 'single') {
         // The server can queue one time control at a time. Keep the first one only.
         const first = onlineQueue.controls[0];
         onlineQueue.controls = [first];
         onlineQueue.note = 'The server can queue one time control at a time now, so only ' + onlineControlText(first) + ' is in the queue.';
         refreshOnlineLobbyUi();
         if (typeof syncTimeChips === 'function') syncTimeChips();
+    } else if (out.fellBack === 'options' && (!onlineQueue.rated || onlineQueue.flexible)) {
+        onlineQueue.note = 'The server is not updated for the rated and similar options yet, so this search uses ' +
+            (onlineQueue.controls.length > 1 ? 'the picked time controls' : 'the picked time control') + ' and rated games only.';
+        refreshOnlineLobbyUi();
     }
     if (res && res.error) {
         stopOnlineSearchLocal();
@@ -678,7 +712,7 @@ async function onlineQueueHeartbeat() {
     }
     if (d.status === 'none') {
         // The queue rows are gone (for example the server cleaned them up). Join again.
-        const out = await onlineJoinQueueRpc(controls);
+        const out = await onlineJoinQueueRpc(controls, { rated: onlineQueue.rated, flexible: onlineQueue.flexible });
         const again = out.res;
         if (onlineQueue && again && again.data && again.data.matched && again.data.game_id) {
             stopOnlineSearchLocal();
@@ -1506,6 +1540,8 @@ function bindOnlineEvents() {
     if (onlinePlaySignInBtn) onlinePlaySignInBtn.addEventListener('click', () => setTab('online'));
     if (statsSignInBtn) statsSignInBtn.addEventListener('click', () => setTab('online'));
     if (onlineCancelSearchBtn) onlineCancelSearchBtn.addEventListener('click', () => cancelOnlineSearch(false));
+    if (onlineRatedToggle) onlineRatedToggle.addEventListener('change', refreshOnlineLobbyUi);
+    if (onlineFlexibleToggle) onlineFlexibleToggle.addEventListener('change', refreshOnlineLobbyUi);
     if (onlineBoardTabsEl) onlineBoardTabsEl.addEventListener('click', e => {
         const btn = e.target.closest('.seg-pill');
         if (!btn) return;

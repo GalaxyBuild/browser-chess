@@ -59,7 +59,7 @@ What the script creates:
 | `player_ratings` | Four rows per player, one per category (Bullet, Blitz, Rapid, Classical): rating (starts at 1200), games, wins, losses, draws. |
 | `games` | One row per online game: players, category, time control, clocks, turn, status, result, reason, rating before/after, draw offer. |
 | `moves` | One row per move: game, ply, color, UCI, SAN, FEN after the move. |
-| `matchmaking_queue` | Players who are waiting for a game, with category, time control, rating, status and game id. |
+| `matchmaking_queue` | Players who are waiting for a game, with category, time control, rating, rated flag, status and game id. |
 | `player_stats` view | Player + category + rating + games/wins/losses/draws + win rate. |
 | `leaderboards` view | Rank, username, rating and stats per category, best rating first. Only players with at least one rated game in that category. |
 
@@ -231,8 +231,8 @@ their rating, game result or opponent directly.
 
 | Call | What it does |
 | --- | --- |
-| `join_queue_multi(controls)` | Joins the queue for one or more time controls. `controls` is a JSON array like `[{"base": 180, "inc": 2}, {"base": 600, "inc": 0}]`. Returns `{ matched: false, waiting }` while waiting, or `{ matched: true, game_id, category, color }` when an opponent is found in any of the time controls. Makes a game at once for both players. |
-| `join_queue(base_seconds, increment_seconds)` | Joins the queue for one time control. Calls `join_queue_multi` with one time control. Returns `{ matched: false, category }` while waiting, or `{ matched: true, game_id, category, color }` when an opponent is found. |
+| `join_queue_multi(controls, rated, flexible)` | Joins the queue for one or more time controls (preset or custom). `controls` is a JSON array like `[{"base": 180, "inc": 2}, {"base": 600, "inc": 0}]`. `rated` is `true` (default) or `false` for an unrated game. `flexible` is `true` to also match a similar time control of the same category (base within 2 times, increment within 5 seconds). Returns `{ matched: false, waiting }` while waiting, or `{ matched: true, game_id, category, base, inc, rated, flexible, color }` when an opponent is found in any of the time controls. `base` and `inc` are the time control of the game, and `flexible` is `true` when it is a similar one. Makes a game at once for both players. |
+| `join_queue(base_seconds, increment_seconds, rated, flexible)` | Joins the queue for one time control. Calls `join_queue_multi` with one time control and the same `rated` and `flexible` values. Returns `{ matched: false, category }` while waiting, or `{ matched: true, game_id, category, base, inc, rated, flexible, color }` when an opponent is found. |
 | `queue_heartbeat()` | Keeps the queue rows fresh (call about every 20 s) and returns `{ status, game_id }`. `status` is `matched` when any of the own time controls found a game. |
 | `leave_queue()` | Leaves the queue and removes all the own rows. |
 | `submit_move(game_id, uci, san, fen_after)` | Plays a move. Only the side to move may call it. The server sets the ply and color, runs the mover's clock, adds the increment and changes the turn. If the mover's time is already gone, the game ends as a timeout loss and the move is not recorded. |
@@ -266,9 +266,11 @@ All preset time controls of the game already fall in their expected category:
 are Rapid; 30+0 is Classical.
 
 Allowed time control values in the database: base 30 seconds to 3 hours
-(30 to 10800 seconds), increment 0 to 180 seconds. Matchmaking pairs players
-who picked the same base and increment, so two players with the same custom
-time control meet each other, and their game is rated in that category.
+(30 to 10800 seconds), increment 0 to 180 seconds. The Play page lets a player
+queue preset and custom time controls. Matchmaking pairs players who picked
+the same base and increment, so two players with the same custom time control
+meet each other. With the similar-time-controls option on, a player can also
+meet a waiting player in a similar control of the same category (see below).
 
 Note: the game's current local helper for custom times
 (`customTimeCategory`) looks at the base time only. When we wire the online
@@ -289,9 +291,16 @@ always rated in the same category everywhere.
 
 ### Matchmaking
 
-- Same category and same base + increment.
+- Same category and same base + increment. A rated search only matches a rated
+  waiting row; an unrated search only matches an unrated waiting row.
 - The waiting opponent must be within a rating window: 100 points plus 25
-  points for every 10 seconds they have waited, up to 600 points.
+  points for every 10 seconds they have waited, up to 600 points. Unrated
+  searches match any rating.
+- Similar time controls (option on the Play page): the joining player can also
+  match a waiting player in the same category with the base time within 2
+  times and the increment within 5 seconds (for example 3+0 with 3+2, or 5+0
+  with 5+3). The game uses the time control of the waiting player. The waiting
+  player always gets the time control they picked.
 - Closest rating first, then the longest wait.
 - The pairing is done in one database transaction, so one waiting player is
   never paired into two games.
