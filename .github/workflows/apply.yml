@@ -1,0 +1,29 @@
+name: Apply push patch
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: "github.event.head_commit.message == 'Add custom time, similar controls and rated toggle to online queue'"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          cat .push.b64.* | tr -d '\n' | base64 -d | gunzip > /tmp/apply.patch
+          git -c core.autocrlf=false apply --whitespace=nowarn /tmp/apply.patch
+          echo "Hashes after apply:"
+          sha1sum index.html online.js supabase-schema.sql README.md SUPABASE-SETUP.md supabase-flex-rated.sql
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git rm -q .github/workflows/apply.yml .push.b64.*
+          git commit -m "Apply: Add custom time, similar controls and rated toggle to online queue"
+          git push
