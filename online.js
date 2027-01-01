@@ -490,13 +490,14 @@ function refreshOnlineLobbyUi() {
     onlinePlaySignedOut.hidden = signedIn;
     onlinePlaySearch.hidden = !queued;
     onlinePlayStatus.hidden = queued || !signedIn;
-    if (onlineRatedToggle) onlineRatedToggle.disabled = queued;
-    if (onlineFlexibleToggle) onlineFlexibleToggle.disabled = queued;
+    if (onlineRatedToggle && onlineRatedToggle.disabled !== queued) onlineRatedToggle.disabled = queued;
+    if (onlineFlexibleToggle && onlineFlexibleToggle.disabled !== queued) onlineFlexibleToggle.disabled = queued;
+    let statusText = '';
     if (!signedIn) {
-        onlinePlayStatus.textContent = 'Sign in or create an account to play online with another player.';
+        statusText = 'Sign in or create an account to play online with another player.';
     } else if (!queued && picked.length > 1) {
         const name = onlineProfile ? onlineProfile.username : 'you';
-        onlinePlayStatus.textContent = name + ' · Search in ' + picked.map(onlineControlText).join(', ') +
+        statusText = name + ' · Search in ' + picked.map(onlineControlText).join(', ') +
             ' · ' + (rated ? 'Rated' : 'Unrated') + (flexible ? ', similar time controls allowed' : '') +
             '. You get a game when an opponent picks any of them.';
     } else if (!queued) {
@@ -505,17 +506,19 @@ function refreshOnlineLobbyUi() {
         const r = onlineRatingFor(cat);
         const name = onlineProfile ? onlineProfile.username : 'you';
         const showRating = r && rated;
-        onlinePlayStatus.textContent = name + (showRating ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + tc.name +
+        statusText = name + (showRating ? ' (' + r.rating + ')' : '') + ' · ' + catName(cat) + ' ' + tc.name +
             ' · ' + (rated ? 'Rated' : 'Unrated') +
             (flexible ? ', similar ' + catName(cat) + ' time controls allowed' : '') +
             (rated ? '. Both clocks start at once and run for the whole game.' : '. No rating change.');
     }
+    // Change the text only when it is different, so a toggle does not repaint the card.
+    if (statusText && onlinePlayStatus.textContent !== statusText) onlinePlayStatus.textContent = statusText;
     if (queued) {
         let note = 'Waiting in ' + onlineQueue.controls.map(onlineControlText).join(', ') +
             ' · ' + (onlineQueue.rated ? 'Rated' : 'Unrated') +
             (onlineQueue.flexible ? ' · similar time controls allowed' : '') + '. Keep this page open.';
         if (onlineQueue.note) note += ' ' + onlineQueue.note;
-        if (onlineSearchNote) onlineSearchNote.textContent = note;
+        if (onlineSearchNote && onlineSearchNote.textContent !== note) onlineSearchNote.textContent = note;
         renderOnlineSearchChips();
         updateOnlineSearchTimer();
     }
