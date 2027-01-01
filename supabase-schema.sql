@@ -806,6 +806,17 @@ begin
 
     -- Mover's clock.
     v_elapsed_ms := greatest(0, (extract(epoch from (now() - g.turn_started_at)) * 1000)::bigint);
+    select coalesce(max(ply), 0) into v_ply
+      from public.moves where game_id = p_game_id;
+    -- The first two moves must come within 15 seconds each. If the side to
+    -- move is slower, the game is aborted and the move is not recorded.
+    if v_ply < 2 and v_elapsed_ms >= 15000 then
+        update public.games
+           set status = 'aborted', reason = 'abort', finished_at = now(),
+               draw_offered_by = null, draw_offered_at = null
+         where id = p_game_id;
+        return jsonb_build_object('accepted', false, 'reason', 'aborted');
+    end if;
     v_remaining_ms := (case when v_color = 'w' then g.white_time_ms else g.black_time_ms end)
                       - v_elapsed_ms;
     if v_remaining_ms <= 0 then
@@ -815,8 +826,7 @@ begin
     end if;
     v_remaining_ms := v_remaining_ms + g.increment_seconds::bigint * 1000;
 
-    select coalesce(max(ply), 0) + 1 into v_ply
-      from public.moves where game_id = p_game_id;
+    v_ply := v_ply + 1;
     if v_ply > 1000 then
         raise exception 'too many moves';
     end if;
@@ -868,8 +878,8 @@ begin
 end;
 $$;
 
--- Abort a game that has no moves yet (both players get their time back and
--- there is no rating change). Once a move is played, use resign_game.
+-- Abort a game with fewer than two moves played (the first two moves).
+-- There is no rating change. From the third move on, use resign_game.
 create or replace function public.abort_game(p_game_id uuid)
 returns jsonb
 language plpgsql
@@ -895,8 +905,8 @@ begin
         return jsonb_build_object('aborted', false, 'reason', 'game is not active');
     end if;
     select count(*) into v_moves from public.moves where game_id = p_game_id;
-    if v_moves > 0 then
-        raise exception 'game has moves; resign instead';
+    if v_moves >= 2 then
+        raise exception 'too many moves to abort; resign instead';
     end if;
     update public.games
        set status = 'aborted', reason = 'abort', finished_at = now(),
@@ -909,6 +919,7 @@ $$;
 -- Claim a win because the side to move has no time left. The server checks
 -- the clocks, so a player cannot claim a flag that has not fallen. If the
 -- side to move has time left, nothing happens and remaining_ms is returned.
+-- In the first two moves, 15 seconds without a move aborts the game instead.
 create or replace function public.claim_timeout(p_game_id uuid)
 returns jsonb
 language plpgsql
@@ -920,6 +931,7 @@ declare
     g public.games%rowtype;
     v_elapsed_ms bigint;
     v_remaining_ms bigint;
+    v_ply integer;
     v_result text;
 begin
     if v_uid is null then
@@ -936,6 +948,14 @@ begin
         return jsonb_build_object('finished', false, 'reason', 'game is not active');
     end if;
     v_elapsed_ms := greatest(0, (extract(epoch from (now() - g.turn_started_at)) * 1000)::bigint);
+    select count(*) into v_ply from public.moves where game_id = p_game_id;
+    if v_ply < 2 and v_elapsed_ms >= 15000 then
+        update public.games
+           set status = 'aborted', reason = 'abort', finished_at = now(),
+               draw_offered_by = null, draw_offered_at = null
+         where id = p_game_id;
+        return jsonb_build_object('finished', true, 'reason', 'abort');
+    end if;
     v_remaining_ms := (case when g.turn = 'w' then g.white_time_ms else g.black_time_ms end)
                       - v_elapsed_ms;
     if v_remaining_ms > 0 then

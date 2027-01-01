@@ -6982,6 +6982,8 @@ function updateButtons() {
     const online = mode === 'online';
     const onlineActive = online && !!onlineGame && onlineGame.status === 'active';
     resignBtn.disabled = online ? (busy || !onlineActive) : busy;
+    // In the first two moves the button aborts the online game instead of resigning.
+    resignBtn.textContent = typeof onlineCanAbort === 'function' && onlineCanAbort() ? 'Abort' : 'Resign';
     drawBtn.disabled = online ? (busy || !onlineActive) : busy;
     takebackBtn.disabled = !(gameMoves.length > 0 && !over && !analyzing && !pendingPromotion && !inReview() && !viewState) || online;
     resetBtn.disabled = onlineActive;

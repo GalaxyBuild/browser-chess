@@ -235,12 +235,12 @@ their rating, game result or opponent directly.
 | `join_queue(base_seconds, increment_seconds, rated, flexible)` | Joins the queue for one time control. Calls `join_queue_multi` with one time control and the same `rated` and `flexible` values. Returns `{ matched: false, category }` while waiting, or `{ matched: true, game_id, category, base, inc, rated, flexible, color }` when an opponent is found. |
 | `queue_heartbeat()` | Keeps the queue rows fresh (call about every 20 s) and returns `{ status, game_id }`. `status` is `matched` when any of the own time controls found a game. |
 | `leave_queue()` | Leaves the queue and removes all the own rows. |
-| `submit_move(game_id, uci, san, fen_after)` | Plays a move. Only the side to move may call it. The server sets the ply and color, runs the mover's clock, adds the increment and changes the turn. If the mover's time is already gone, the game ends as a timeout loss and the move is not recorded. |
+| `submit_move(game_id, uci, san, fen_after)` | Plays a move. Only the side to move may call it. The server sets the ply and color, runs the mover's clock, adds the increment and changes the turn. If the mover's time is already gone, the game ends as a timeout loss and the move is not recorded. In the first two moves, a move that comes 15 seconds or more after the turn started aborts the game and is not recorded. |
 | `resign_game(game_id)` | Resigns. The opponent wins. |
-| `claim_timeout(game_id)` | Claims a win because the side to move has no time left. The server checks the clocks. |
+| `claim_timeout(game_id)` | Claims a win because the side to move has no time left. The server checks the clocks. In the first two moves, 15 seconds without a move aborts the game instead (no rating change). |
 | `declare_result(game_id, result, reason)` | Ends the game from the board position: `checkmate` (with the winner), or a draw with `stalemate`, `insufficient_material`, `fifty_moves` or `threefold_repetition`. |
 | `offer_draw(game_id)` / `respond_draw(game_id, accept)` | Offers and answers a draw. The offer stays open for 5 minutes. |
-| `abort_game(game_id)` | Cancels a game with no moves yet. No rating change. |
+| `abort_game(game_id)` | Cancels a game with fewer than two moves played (the first two moves). No rating change. From the third move on, use `resign_game`. |
 | `leaderboards` view | `select * from leaderboards where category = 'blitz' order by rank` (one category) or no filter (all four). |
 | `player_stats` view | `select * from player_stats where player_id = '...'` for one player's stats in all four categories. |
 

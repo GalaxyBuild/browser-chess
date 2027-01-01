@@ -811,11 +811,20 @@ function moveFromUci(uci) {
     return move;
 }
 
+const ONLINE_ABORT_MOVES = 2;    // abort is possible for the first two moves
+const ONLINE_ABORT_SECONDS = 15; // no move in this time aborts the game
+
 function onlineCanMove() {
     if (mode !== 'online' || !onlineGame || onlineGame.status !== 'active') return false;
     if (onlineActionPending || viewState) return false;
     if (extraResult || isOverStatus(getStatus(state))) return false;
     return state.turn === playerColor;
+}
+
+// True while the online game can be aborted: the first two moves.
+function onlineCanAbort() {
+    return mode === 'online' && !!onlineGame && onlineGame.status === 'active' &&
+        gameMoves.length < ONLINE_ABORT_MOVES;
 }
 
 function unsubscribeOnlineGame() {
@@ -1217,6 +1226,12 @@ function updateOnlineClockDisplay() {
         box.classList.toggle('idle', !activeSide);
     }
     if (!viewed && !over && vals[og.turn] <= 0) onlineClaimTimeout();
+    // In the first two moves, 15 seconds without a move aborts the game on
+    // the server (no rating change).
+    if (!viewed && !over && gameMoves.length < ONLINE_ABORT_MOVES &&
+        elapsed >= ONLINE_ABORT_SECONDS * 1000) {
+        onlineClaimTimeout();
+    }
 }
 
 function onlineClaimTimeout() {
@@ -1270,15 +1285,15 @@ function showOnlineConfirm(title, text, okLabel, onOk) {
 function onlineResign() {
     if (!sb || !onlineGame || onlineGame.status !== 'active') return;
     const og = onlineGame;
-    const noMoves = gameMoves.length === 0;
+    const canAbort = gameMoves.length < ONLINE_ABORT_MOVES;
     showOnlineConfirm(
-        noMoves ? 'Abort game?' : 'Resign game?',
-        noMoves ? 'No moves were played. The game is aborted and no rating changes.' : 'You lose this game and your rating can go down.',
-        noMoves ? 'Abort game' : 'Resign',
+        canAbort ? 'Abort game?' : 'Resign game?',
+        canAbort ? 'The game is aborted and no rating changes.' : 'You lose this game and your rating can go down.',
+        canAbort ? 'Abort game' : 'Resign',
         async () => {
             if (!onlineGame || onlineGame.id !== og.id || onlineGame.status !== 'active') return;
             try {
-                const res = await sb.rpc(noMoves ? 'abort_game' : 'resign_game', { p_game_id: og.id });
+                const res = await sb.rpc(canAbort ? 'abort_game' : 'resign_game', { p_game_id: og.id });
                 if (res && res.error) {
                     note = onlineErrorText(res.error);
                     render();
