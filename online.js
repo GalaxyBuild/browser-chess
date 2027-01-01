@@ -533,31 +533,87 @@ function updateOnlineGameCard() {
     if (!onlineGameCard) return;
     if (mode !== 'online' || !onlineGame) { onlineGameCard.hidden = true; return; }
     const og = onlineGame;
-    const mine = og.myColor === 'w'
-        ? { name: og.whiteName, rating: og.whiteRating, before: og.white_rating_before, after: og.white_rating_after }
-        : { name: og.blackName, rating: og.blackRating, before: og.black_rating_before, after: og.black_rating_after };
-    const opp = og.myColor === 'w'
-        ? { name: og.blackName, rating: og.blackRating, before: og.black_rating_before, after: og.black_rating_after }
-        : { name: og.whiteName, rating: og.whiteRating, before: og.white_rating_before, after: og.white_rating_after };
-    const oppColor = opposite(og.myColor);
-    let text = 'You: ' + mine.name + (mine.rating ? ' (' + mine.rating + ')' : '') + ' as ' + colorName(og.myColor) +
-        '. Opponent: ' + opp.name + (opp.rating ? ' (' + opp.rating + ')' : '') + ' as ' + colorName(oppColor) +
-        '. ' + catName(og.category) + ' ' + customTimeName(og.base_seconds, og.increment_seconds) + (og.rated ? ', rated.' : ', unrated.');
-    if (og.status === 'finished') {
-        if (og.rated && mine.before != null && mine.after != null) {
-            const diff = mine.after - mine.before;
-            text += ' Your rating: ' + mine.before + ' → ' + mine.after + ' (' + (diff >= 0 ? '+' : '') + diff + ').';
+    const box = onlineGameInfoEl;
+    box.innerHTML = '';
+
+    // One row for each player: color dot, name, You/Opponent tag and rating.
+    const players = document.createElement('div');
+    players.className = 'og-players';
+    const sides = [
+        { color: 'w', name: og.whiteName, rating: og.whiteRating, before: og.white_rating_before, after: og.white_rating_after, you: og.myColor === 'w' },
+        { color: 'b', name: og.blackName, rating: og.blackRating, before: og.black_rating_before, after: og.black_rating_after, you: og.myColor === 'b' }
+    ];
+    for (const p of sides) {
+        const row = document.createElement('div');
+        row.className = 'og-player';
+        const dot = document.createElement('span');
+        dot.className = 'og-dot ' + (p.color === 'w' ? 'white' : 'black');
+        dot.setAttribute('aria-hidden', 'true');
+        row.appendChild(dot);
+        const details = document.createElement('div');
+        details.className = 'og-details';
+        const who = document.createElement('span');
+        who.className = 'og-who';
+        const name = document.createElement('span');
+        name.className = 'og-name';
+        name.textContent = p.name || 'Player';
+        who.appendChild(name);
+        const tag = document.createElement('span');
+        tag.className = 'og-tag';
+        tag.textContent = p.you ? 'You' : 'Opponent';
+        who.appendChild(tag);
+        details.appendChild(who);
+        const rating = document.createElement('span');
+        rating.className = 'og-rating';
+        if (og.status === 'finished' && og.rated && p.before != null && p.after != null) {
+            const before = document.createElement('span');
+            before.className = 'og-before';
+            before.textContent = String(p.before);
+            rating.appendChild(before);
+            const arrow = document.createElement('span');
+            arrow.className = 'og-arrow';
+            arrow.textContent = '→';
+            rating.appendChild(arrow);
+            const diff = p.after - p.before;
+            const after = document.createElement('span');
+            after.className = 'og-after ' + (diff > 0 ? 'up' : diff < 0 ? 'down' : '');
+            after.textContent = String(p.after) + ' (' + (diff >= 0 ? '+' : '') + diff + ')';
+            rating.appendChild(after);
+        } else {
+            rating.textContent = p.rating != null ? 'Rating ' + p.rating : 'No rating';
         }
-        if (og.rated && opp.before != null && opp.after != null) {
-            text += ' Opponent: ' + opp.before + ' → ' + opp.after + '.';
-        }
-    } else if (og.status === 'aborted') {
-        text += ' Game aborted. No rating change.';
-    } else if (og.drawOfferMine) {
-        text += ' Draw offer sent.';
+        details.appendChild(rating);
+        row.appendChild(details);
+        players.appendChild(row);
+    }
+    box.appendChild(players);
+
+    // One row for the time control and the rated setting.
+    const meta = document.createElement('div');
+    meta.className = 'og-meta';
+    const tc = document.createElement('span');
+    tc.className = 'og-tc';
+    tc.textContent = catName(og.category) + ' ' + customTimeName(og.base_seconds, og.increment_seconds);
+    meta.appendChild(tc);
+    const rated = document.createElement('span');
+    rated.className = 'og-rated' + (og.rated ? ' is-rated' : '');
+    rated.textContent = og.rated ? 'Rated' : 'Unrated';
+    meta.appendChild(rated);
+    box.appendChild(meta);
+
+    // Short note about the state of the game.
+    let note = '';
+    if (og.status === 'finished' && !og.rated) note = 'Unrated game. No rating change.';
+    else if (og.status === 'aborted') note = 'Game aborted. No rating change.';
+    else if (og.status === 'active' && og.drawOfferMine) note = 'Draw offer sent.';
+    else if (og.status === 'finished' && og.rated && og.white_rating_before == null) note = 'Rated game. No rating change.';
+    if (note) {
+        const p = document.createElement('div');
+        p.className = 'og-note';
+        p.textContent = note;
+        box.appendChild(p);
     }
     onlineGameCard.hidden = false;
-    onlineGameInfoEl.textContent = text;
 }
 
 // ---- Matchmaking ----

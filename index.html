@@ -229,6 +229,131 @@ select:disabled {
     line-height: 1.5;
 }
 
+/* ---- Online game card ---- */
+.online-game-info {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 0.88rem;
+}
+.og-players {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.og-player {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    min-width: 0;
+}
+.og-dot {
+    flex: 0 0 auto;
+    width: 12px;
+    height: 12px;
+    margin-top: 4px;
+    border-radius: 50%;
+    border: 1px solid var(--line);
+}
+.og-dot.white {
+    background: #f0ede6;
+}
+.og-dot.black {
+    background: #1b1917;
+    border-color: #6b665f;
+}
+.og-details {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+}
+.og-who {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+}
+.og-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+    color: var(--text);
+}
+.og-tag {
+    flex: 0 0 auto;
+    padding: 1px 6px;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+}
+.og-rating {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-variant-numeric: tabular-nums;
+}
+.og-before {
+    opacity: 0.75;
+}
+.og-arrow {
+    opacity: 0.6;
+}
+.og-after {
+    font-weight: 700;
+    color: var(--text);
+}
+.og-after.up {
+    color: var(--accent);
+}
+.og-after.down {
+    color: var(--danger);
+}
+.og-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+}
+.og-tc {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--text);
+    font-weight: 600;
+}
+.og-rated {
+    flex: 0 0 auto;
+    padding: 2px 8px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+}
+.og-rated.is-rated {
+    color: var(--accent);
+    border-color: rgba(143, 188, 90, 0.45);
+    background: var(--accent-soft);
+}
+.og-note {
+    color: var(--muted);
+    font-size: 0.82rem;
+}
+
 .help-text {
     margin: 0;
     color: var(--muted);
@@ -3164,7 +3289,7 @@ body.piece-dragging * {
                 <aside class="side-panel" id="sidePanel" data-view="play">
                     <div class="panel-card play-only" id="onlineGameCard" hidden>
                         <h2>Online game</h2>
-                        <p id="onlineGameInfo" class="empty-text"></p>
+                        <div id="onlineGameInfo" class="online-game-info"></div>
                     </div>
 
                     <div class="panel-card play-only">
