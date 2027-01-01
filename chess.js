@@ -651,6 +651,7 @@ const PIECE_LETTERS = { n: 'N', b: 'B', r: 'R', q: 'Q', k: 'K' };
 
 // Standard algebraic notation (SAN) for a legal move. `state` is the position before the move.
 function toSAN(state, move, legal) {
+    if (!legal) legal = legalMoves(state).map(m => m.move || m);
     const board = state.board;
     const piece = board[move.from.r][move.from.c];
     const isCapture = !!board[move.to.r][move.to.c] || !!move.enPassant;

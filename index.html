@@ -5576,8 +5576,8 @@ function doMove(move) {
     const onlineMove = mode === 'online';
     let onlineSan = null;
     if (onlineMove) {
-        if (!onlineCanMove()) return;
-        onlineSan = toSAN(state, move);
+        if (!onlineCanMove()) { render(); return; }
+        onlineSan = toSAN(state, move, legalMoves(state));
     }
     const piece = state.board[move.from.r][move.from.c];
     // Take the time used for this move from the mover's clock. If the clock is

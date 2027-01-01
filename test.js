@@ -557,6 +557,14 @@ for (const line of OPENING_BOOK) {
     }
 }
 
+// 41b. toSAN works without a legal move list (online moves pass none).
+{
+    const st = createInitialState();
+    const legal = legalMoves(st);
+    const knight = legal.find(m => m.from.r === 7 && m.from.c === 6 && m.to.r === 5 && m.to.c === 5);
+    assert.strictEqual(toSAN(st, knight), 'Nf3', 'toSAN should name a knight move without a legal list');
+}
+
 // 42. analyzeGame labels opening book moves as Book.
 function movesFromSAN(sans) {
     const st = createInitialState();
